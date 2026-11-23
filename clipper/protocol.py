@@ -4,7 +4,7 @@ from typing import BinaryIO
 
 
 MAX_MESSAGE_BYTES = 1_048_576
-NATIVE_PROTOCOL_VERSION = 2
+NATIVE_PROTOCOL_VERSION = 4
 
 
 def read_message(stream: BinaryIO) -> dict | None:

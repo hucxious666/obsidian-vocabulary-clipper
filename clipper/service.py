@@ -5,9 +5,11 @@ from pathlib import Path
 from typing import Callable
 
 from .config import AppConfig, ConfigStore, SettingsValidationError
+from .ai_translator import AiTranslateError, AiTranslator
 from .dictionary import DictionaryLookup, LookupNotFound
 from .dictionary_presenter import definition_payload, markdown_meaning
 from .entry import added_response, normalize_meaning_style
+from .grammar_service import analyze_grammar
 from .markdown_writer import (
     ConcurrentWriteError,
     DuplicateEntry,
@@ -32,8 +34,11 @@ class ClipperService:
         "save_settings",
         "test_connection",
         "test_youdao_translation",
+        "test_ai_translation",
+        "list_ai_models",
         "lookup_definition",
         "translate_selection",
+        "analyze_grammar",
         "add_entry",
         "select_section", "create_section", "create_section_and_add_entry",
         "open_dictionary_manager", "select_dictionary",
@@ -50,6 +55,7 @@ class ClipperService:
         file_picker: Callable[[str], str] | None = None,
         dictionary_repository=None,
         dictionary_manager_launcher: Callable[[], None] | None = None,
+        ai_factory: Callable = AiTranslator,
     ):
         self.config_store = config_store
         self.dictionary_path = Path(dictionary_path)
@@ -57,6 +63,7 @@ class ClipperService:
         self.dictionary_factory = dictionary_factory
         self.translator_factory = translator_factory
         self.youdao_factory = youdao_factory
+        self.ai_factory = ai_factory
         self.file_picker = file_picker
         self.dictionary_repository = dictionary_repository
         self.dictionary_manager_launcher = dictionary_manager_launcher
@@ -80,10 +87,18 @@ class ClipperService:
                 return self._test_connection()
             if action == "test_youdao_translation":
                 return self._test_youdao_translation(message)
+            if action == "test_ai_translation":
+                return self._test_ai_translation(message)
+            if action == "list_ai_models":
+                return self._list_ai_models(message)
             if action == "lookup_definition":
                 return self._lookup_definition(message)
             if action == "translate_selection":
                 return self._translate_selection(message)
+            if action == "analyze_grammar":
+                return analyze_grammar(
+                    str(message.get("text") or ""), self.config_store.load(), self.ai_factory,
+                )
             if action == "select_section":
                 return self._select_section(message)
             if action in {"create_section", "create_section_and_add_entry"}:
@@ -91,7 +106,7 @@ class ClipperService:
             return self._add_entry(message)
         except (SettingsValidationError, InvalidSelection, ValueError) as error:
             return self._error("invalid", str(error))
-        except (LookupNotFound, BaiduTranslateError, YoudaoTranslateError) as error:
+        except (LookupNotFound, BaiduTranslateError, YoudaoTranslateError, AiTranslateError) as error:
             return self._error("lookup_failed", str(error))
         except Exception:
             return self._error("write_failed", "本地服务发生未预期错误")
@@ -142,6 +157,7 @@ class ClipperService:
             secret_key=secret_key,
             youdao_app_key=youdao_app_key,
             youdao_secret_key=youdao_secret_key,
+            **self._ai_settings(message, existing),
             dictionary_id=str(
                 message.get("activeDictionary")
                 or message.get("dictionaryId")
@@ -153,9 +169,42 @@ class ClipperService:
         self.config_store.save(config)
         return {"ok": True, "status": "saved", **self._public_settings()}
 
+    def _ai_settings(self, message: dict, existing: AppConfig | None) -> dict:
+        defaults = {
+            "translation_provider": ("translationProvider", "traditional"),
+            "ai_protocol": ("aiProtocol", "responses"),
+            "ai_endpoint": ("aiEndpoint", "https://api.openai.com/v1"),
+            "ai_model": ("aiModel", ""),
+        }
+        values = {
+            field: str(message.get(key, getattr(existing, field, default))).strip()
+            for field, (key, default) in defaults.items()
+        }
+        new_key = str(message.get("aiApiKey") or "").strip()
+        values["ai_api_key"] = new_key or (existing.ai_api_key if existing else "")
+        if existing and existing.ai_api_key and not new_key:
+            from .ai_translator import resolve_endpoint
+            endpoint = resolve_endpoint(values["ai_endpoint"], values["ai_protocol"])
+            if endpoint != existing.ai_endpoint or values["ai_protocol"] != existing.ai_protocol:
+                raise SettingsValidationError("更换 AI 地址或协议时，请重新填写 API Key")
+        return values
+
+    def _list_ai_models(self, message: dict) -> dict:
+        try:
+            existing = self.config_store.load()
+        except SettingsValidationError:
+            existing = None
+        settings = self._ai_settings(message, existing)
+        config = AppConfig("", "", "Reading", "", "", **settings)
+        models = self.ai_factory(config).list_models()
+        return {"ok": True, "status": "ok", "models": models}
+
     def _test_connection(self) -> dict:
         config = self.config_store.load()
         self._require_dictionary(config.dictionary_id)
+        if config.translation_provider == "ai":
+            self.ai_factory(config).translate("Connection test.")
+            return {"ok": True, "status": "ok", "message": "词典、AI 翻译和文件配置可用"}
         self.translator_factory(config.app_id, config.secret_key).translate("test")
         return {"ok": True, "status": "ok", "message": "词典、百度翻译和文件配置可用"}
 
@@ -179,8 +228,19 @@ class ClipperService:
     def _translate_selection(self, message: dict) -> dict:
         return translate_selection(
             str(message.get("text") or ""), self.config_store.load(),
-            self.translator_factory, self.youdao_factory,
+            self.translator_factory, self.youdao_factory, self.ai_factory,
         )
+
+    def _test_ai_translation(self, message: dict) -> dict:
+        result = translate_selection(
+            str(message.get("text") or ""),
+            replace(self.config_store.load(), translation_provider="ai"),
+            self.translator_factory, self.youdao_factory, self.ai_factory,
+        )
+        return {
+            "ok": True, "status": "ok", "preview": result["translation"],
+            "message": "AI 翻译成功（结果仅预览，不会写入）",
+        }
 
     def _add_entry(self, message: dict) -> dict:
         target = {"chapter": "section", "news": "append"}.get(

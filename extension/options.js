@@ -9,8 +9,13 @@ const DEFAULTS = {
   autoOpenPdfEnabled: true,
   activeDictionary: "ecdict",
   dictionaries: [],
+  translationProvider: "traditional",
+  aiProtocol: "responses",
+  aiEndpoint: "https://api.openai.com/v1",
+  aiModel: "",
+  aiCredentialsConfigured: false,
 };
-const NATIVE_PROTOCOL_VERSION = 2;
+const NATIVE_PROTOCOL_VERSION = 4;
 const PROTOCOL_RELOAD_COOLDOWN_MS = 15_000;
 
 const elements = {
@@ -31,6 +36,12 @@ const elements = {
   autoOpenPdf: document.querySelector("#auto-open-pdf"),
   dictionary: document.querySelector("#dictionary-select"),
   dictionaryStatus: document.querySelector("#dictionary-status"),
+  translationProvider: document.querySelector("#translation-provider"),
+  aiProtocol: document.querySelector("#ai-protocol"),
+  aiEndpoint: document.querySelector("#ai-endpoint"),
+  aiModel: document.querySelector("#ai-model"),
+  aiApiKey: document.querySelector("#ai-api-key"),
+  aiCredentialStatus: document.querySelector("#ai-credential-status"),
 };
 
 function callNative(payload) {
@@ -96,6 +107,14 @@ function applySettings(settings) {
     ? "已安全配置"
     : "未配置";
   elements.youdaoCredentialStatus.classList.toggle("ready", value.youdaoCredentialsConfigured);
+  elements.translationProvider.value = value.translationProvider;
+  elements.aiProtocol.value = value.aiProtocol;
+  elements.aiEndpoint.value = value.aiEndpoint;
+  elements.aiModel.value = value.aiModel;
+  elements.aiCredentialStatus.textContent = value.aiCredentialsConfigured ? "已安全配置" : "未配置";
+  elements.aiCredentialStatus.classList.toggle("ready", value.aiCredentialsConfigured);
+  updateAiEndpointHint();
+  resetAiModels();
 }
 
 async function load() {
@@ -111,7 +130,8 @@ async function load() {
   applySettings(response && response.ok ? response : DEFAULTS);
   elements.doubleClickLookup.checked = preferences.doubleClickLookupEnabled;
   elements.autoOpenPdf.checked = preferences.autoOpenPdfEnabled;
-  if (!response || !response.ok) showMessage("请保存设置并配置百度凭据。", true);
+  if (!response || !response.ok) showMessage("请保存设置并配置所选翻译服务的凭据。", true);
+  if (response?.ok && response.aiCredentialsConfigured) void fetchAiModels();
 }
 
 async function saveBrowserPreferences() {
@@ -144,12 +164,18 @@ async function save() {
     youdaoAppKey: elements.youdaoAppKey.value,
     youdaoSecretKey: elements.youdaoSecretKey.value,
     activeDictionary: elements.dictionary.value,
+    translationProvider: elements.translationProvider.value,
+    aiProtocol: elements.aiProtocol.value,
+    aiEndpoint: elements.aiEndpoint.value,
+    aiModel: elements.aiModel.value,
+    aiApiKey: elements.aiApiKey.value,
   });
   if (!response || !response.ok) return showMessage((response && response.message) || "保存失败", true);
   elements.appId.value = "";
   elements.secretKey.value = "";
   elements.youdaoAppKey.value = "";
   elements.youdaoSecretKey.value = "";
+  elements.aiApiKey.value = "";
   applySettings(response);
   showMessage("设置已保存，右键菜单已更新。");
 }
@@ -185,7 +211,7 @@ async function testYoudaoTranslation() {
 }
 
 async function testConnection() {
-  showMessage("正在测试词典、百度翻译和文件访问…");
+  showMessage("正在测试词典、当前翻译服务和文件访问…");
   const response = await callNative({ action: "test_connection" });
   showMessage((response && response.message) || "测试失败", !response || !response.ok);
 }
@@ -223,6 +249,42 @@ async function manageDictionaries() {
   showMessage((response && response.message) || "无法打开词典下载器", !response || !response.ok);
 }
 
+function updateAiEndpointHint() {
+  const paths = { responses: "/responses", openai: "/chat/completions", anthropic: "/messages" };
+  const suffix = paths[elements.aiProtocol.value];
+  document.querySelector("#ai-endpoint-hint").textContent =
+    `可填写基础地址（如 https://服务域名/v1）或以 ${suffix} 结尾的完整地址；基础地址会自动补齐接口路径。`;
+}
+
+async function testAiTranslation() {
+  const button = document.querySelector("#test-ai");
+  const preview = document.querySelector("#ai-preview");
+  button.disabled = true;
+  preview.hidden = true;
+  preview.textContent = "";
+  showMessage("正在测试已保存的 AI 配置…");
+  try {
+    const response = await callNative({
+      action: "test_ai_translation", text: document.querySelector("#ai-test-text").value,
+    });
+    if (!response || !response.ok) return showMessage(response?.message || "AI 翻译测试失败", true);
+    preview.textContent = ClipperUi.formatTranslationPreview(response.preview);
+    preview.hidden = false;
+    showMessage(response.message);
+  } catch (_error) {
+    showMessage("无法连接本地服务", true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.querySelector("#test-ai").addEventListener("click", testAiTranslation);
+document.querySelector("#fetch-ai-models").addEventListener("click", fetchAiModels);
+document.querySelector("#ai-model-select").addEventListener("change", selectAiModel);
+elements.aiModel.addEventListener("input", syncAiModelSelection);
+elements.aiProtocol.addEventListener("change", () => { updateAiEndpointHint(); resetAiModels(); });
+elements.aiEndpoint.addEventListener("input", resetAiModels);
+elements.aiApiKey.addEventListener("input", resetAiModels);
 document.querySelectorAll("[data-browse]").forEach((button) => {
   button.addEventListener("click", () => browse(button.dataset.browse));
 });

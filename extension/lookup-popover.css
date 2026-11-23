@@ -39,6 +39,15 @@
 .lookup-extra { margin: 8px 18px 0; padding-top: 10px; border-top: 1px solid #e7eaf0; }
 .lookup-extra-title { margin: 0 0 6px; font-size: 12px; color: #596579; }
 .lookup-extra ul, .lookup-extra ol { margin: 0; padding-left: 20px; }
+.lookup-grammar { padding-bottom: 14px; overflow-wrap: anywhere; }
+.lookup-grammar-button { padding: 0 12px; }
+.lookup-grammar-status { color: #596579; }
+.lookup-grammar-status:not(:empty) { padding: 6px 0; }
+.lookup-grammar-sentence { margin: 0 0 8px; font-size: 14px; }
+.lookup-grammar-parts { margin: 0; }
+.lookup-grammar-parts dd { color: #596579; margin: 2px 0 6px; }
+.lookup-grammar .lookup-pos { font-size: 12px; }
+.lookup-grammar-core { margin: 8px 0 0; }
 .lookup-examples li + li { margin-top: 6px; }
 .lookup-examples small { display: block; color: #7a8494; }
 .lookup-metadata { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 18px 0; }
@@ -68,7 +77,7 @@
   .lookup-phonetic, .lookup-source, .lookup-original { color: #aab2bf; }
   .lookup-group { border-color: #3a4350; }
   .lookup-extra { border-color: #3a4350; }
-  .lookup-extra-title, .lookup-examples small { color: #aab2bf; }
+  .lookup-extra-title, .lookup-examples small, .lookup-grammar-status, .lookup-grammar-parts dd { color: #aab2bf; }
   .lookup-meta { color: #ffe7a0; background: #5b4b22; }
   .lookup-pos { color: #d9d0ff; background: #493a78; }
   .lookup-status { color: #c1c7d0; }

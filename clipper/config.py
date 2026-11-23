@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
 from .markdown_writer import find_sections, normalize_section_name
+from .ai_translator import resolve_endpoint
 
 
 class SettingsValidationError(ValueError):
@@ -28,6 +29,11 @@ class AppConfig:
     youdao_app_key: str = ""
     youdao_secret_key: str = ""
     dictionary_id: str = "ecdict"
+    translation_provider: str = "traditional"
+    ai_protocol: str = "responses"
+    ai_endpoint: str = "https://api.openai.com/v1"
+    ai_model: str = ""
+    ai_api_key: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         selected = (
@@ -40,6 +46,15 @@ class AppConfig:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", dictionary_id):
             raise ValueError("词典标识无效")
         object.__setattr__(self, "dictionary_id", dictionary_id)
+        if self.translation_provider not in {"traditional", "ai"}:
+            raise ValueError("翻译来源无效")
+        object.__setattr__(self, "ai_endpoint", resolve_endpoint(self.ai_endpoint, self.ai_protocol))
+        object.__setattr__(self, "ai_model", self.ai_model.strip())
+        object.__setattr__(self, "ai_api_key", self.ai_api_key.strip())
+        if len(self.ai_model) > 200 or any(ord(c) < 32 for c in self.ai_model):
+            raise ValueError("AI 模型名称无效")
+        if self.ai_api_key and (not self.ai_api_key.isascii() or any(c.isspace() for c in self.ai_api_key)):
+            raise ValueError("AI API Key 不能包含空白或非 ASCII 字符")
 
     @property
     def chapter_file(self) -> str:
@@ -91,8 +106,12 @@ class ConfigStore:
         )
         if selected is None:
             raise SettingsValidationError("所选章节不存在")
-        if not config.app_id.strip() or not config.secret_key.strip():
+        if bool(config.app_id.strip()) != bool(config.secret_key.strip()):
+            raise SettingsValidationError("百度 APP ID 和密钥必须同时填写")
+        if config.translation_provider == "traditional" and not config.app_id.strip():
             raise SettingsValidationError("百度 APP ID 和密钥不能为空")
+        if config.translation_provider == "ai" and (not config.ai_api_key or not config.ai_model):
+            raise SettingsValidationError("请填写 AI API Key 和模型名称")
         if bool(config.youdao_app_key.strip()) != bool(config.youdao_secret_key.strip()):
             raise SettingsValidationError("有道 App Key 和 App Secret 必须同时填写")
         payload = {
@@ -100,11 +119,17 @@ class ConfigStore:
             "append_file": str(append_file),
             "selected_section": selected,
             "dictionary_id": config.dictionary_id,
+            "translation_provider": config.translation_provider,
+            "ai_protocol": config.ai_protocol,
+            "ai_endpoint": config.ai_endpoint,
+            "ai_model": config.ai_model,
             "credentials": {
                 "id": self.protector.protect(config.app_id.strip()),
                 "key": self.protector.protect(config.secret_key.strip()),
             },
         }
+        if config.ai_api_key:
+            payload["ai_credentials"] = {"key": self.protector.protect(config.ai_api_key)}
         if config.youdao_app_key.strip():
             payload["youdao_credentials"] = {
                 "id": self.protector.protect(config.youdao_app_key.strip()),
@@ -132,11 +157,16 @@ class ConfigStore:
                 self.validate_path(payload.get("append_file") or payload.get("news_file", ""))
             ),
             selected_section=str(selected),
-            app_id=self.protector.unprotect(credentials.get("id", "")),
-            secret_key=self.protector.unprotect(credentials.get("key", "")),
+            app_id=self._unprotect_optional(credentials.get("id", "")),
+            secret_key=self._unprotect_optional(credentials.get("key", "")),
             youdao_app_key=self._unprotect_optional(youdao_credentials.get("id", "")),
             youdao_secret_key=self._unprotect_optional(youdao_credentials.get("key", "")),
             dictionary_id=str(payload.get("dictionary_id") or "ecdict"),
+            translation_provider=str(payload.get("translation_provider") or "traditional"),
+            ai_protocol=str(payload.get("ai_protocol") or "responses"),
+            ai_endpoint=str(payload.get("ai_endpoint") or "https://api.openai.com/v1"),
+            ai_model=str(payload.get("ai_model") or ""),
+            ai_api_key=self._unprotect_optional((payload.get("ai_credentials") or {}).get("key", "")),
         )
 
     def public_settings(self) -> dict:
@@ -157,6 +187,11 @@ class ConfigStore:
                 config.youdao_app_key and config.youdao_secret_key
             ),
             "activeDictionary": config.dictionary_id,
+            "translationProvider": config.translation_provider,
+            "aiProtocol": config.ai_protocol,
+            "aiEndpoint": config.ai_endpoint,
+            "aiModel": config.ai_model,
+            "aiCredentialsConfigured": bool(config.ai_api_key),
         }
 
     def _unprotect_optional(self, value: str) -> str:

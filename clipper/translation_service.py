@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Callable
 
 from .config import AppConfig
+from .ai_translator import AiTranslator
 from .selection import normalize_translation_selection
 from .translator import BaiduTranslateError
 from .youdao import YoudaoTranslateError
@@ -36,8 +37,18 @@ def translate_selection(
     config: AppConfig,
     translator_factory: Callable,
     youdao_factory: Callable,
+    ai_factory: Callable = AiTranslator,
 ) -> dict:
     normalized = normalize_translation_selection(text)
+    if config.translation_provider == "ai":
+        return {
+            "ok": True, "status": "ok",
+            "translation": {
+                "sourceText": normalized,
+                "translatedText": ai_factory(config).translate(normalized),
+                "source": "ai", "sourceName": f"AI 翻译 · {config.ai_model}",
+            },
+        }
     source = "baidu"
     try:
         translated = translator_factory(config.app_id, config.secret_key).translate(normalized)

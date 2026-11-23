@@ -69,7 +69,8 @@
   }
 
   function canForwardNativeAction(action, senderUrl, optionsUrl) {
-    return action !== "open_dictionary_manager" || senderUrl === optionsUrl;
+    const settingsOnly = new Set(["open_dictionary_manager", "save_settings", "test_ai_translation", "list_ai_models"]);
+    return !settingsOnly.has(action) || senderUrl === optionsUrl;
   }
 
   function nativeProtocolMismatch(response, expectedVersion) {
@@ -124,8 +125,13 @@
 
   function formatTranslationPreview(preview) {
     if (!preview || typeof preview.sourceText !== "string") return "";
-    const source = preview.source === "youdao" ? "有道翻译" : "百度翻译";
+    const source = translationSourceLabel(preview);
     return `${preview.sourceText}\n→ ${preview.translatedText || ""}\n来源：${source}`;
+  }
+
+  function translationSourceLabel(translation) {
+    if (translation.source === "ai") return translation.sourceName || "AI 翻译";
+    return translation.source === "youdao" ? "有道翻译" : "百度翻译";
   }
 
   function normalizeLookupText(value) {
@@ -274,6 +280,7 @@
     createNativeClient,
     dictionarySourceLabel,
     formatTranslationPreview,
+    translationSourceLabel,
     hasPdfBypass,
     isSafePdfSource,
     meaningStyleBadge,

@@ -94,7 +94,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || message.kind !== "native" || typeof message.payload !== "object") return false;
   const optionsUrl = chrome.runtime.getURL("options.html");
   if (!ClipperUi.canForwardNativeAction(message.payload.action, sender.url || "", optionsUrl)) {
-    sendResponse({ ok: false, status: "invalid", message: "词典下载器只能从扩展设置页打开" });
+    sendResponse({ ok: false, status: "invalid", message: "此操作只能从扩展设置页执行" });
     return false;
   }
   sendNative(message.payload).then((response) => {

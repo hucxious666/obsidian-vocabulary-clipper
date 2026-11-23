@@ -6,6 +6,7 @@
       this.sendNative = sendNative;
       this.sequence = 0;
       this.anchor = null;
+      this.dismissOnScroll = false;
       this.host = document.createElement("div");
       this.host.id = "obsidian-vocabulary-lookup";
       this.host.dataset.ovcVersion = chrome.runtime.getManifest().version;
@@ -20,7 +21,7 @@
       this.card = document.createElement("section");
       this.card.className = "lookup-card";
       this.card.setAttribute("role", "dialog");
-      this.card.setAttribute("aria-label", "词汇释义或翻译");
+      this.card.setAttribute("aria-label", "词汇释义、翻译或语法分析");
       const stylesheet = document.createElement("link");
       stylesheet.rel = "stylesheet";
       stylesheet.href = chrome.runtime.getURL("lookup-popover.css");
@@ -41,9 +42,10 @@
         if (event.key === "Escape") this.close();
       }, true);
       window.addEventListener("scroll", (event) => {
-        if (ClipperUi.shouldDismissPopover(event, this.host, this.shadow.activeElement)) {
-          this.close();
-        }
+        if (
+          this.dismissOnScroll && this.isOpen()
+          && ClipperUi.shouldDismissPopover(event, this.host, this.shadow.activeElement)
+        ) this.close();
       }, true);
       window.addEventListener("resize", () => this.close());
     }
@@ -51,6 +53,7 @@
     async lookup(word, anchor) {
       const request = ++this.sequence;
       this.anchor = anchor;
+      this.dismissOnScroll = true;
       this.renderLoading(word);
       try {
         const response = await this.sendNative({ action: "lookup_definition", text: word });
@@ -68,24 +71,39 @@
     async translate(text, anchor) {
       const request = ++this.sequence;
       this.anchor = anchor;
-      this.renderLoading(text, "正在翻译…", "lookup-original");
+      this.dismissOnScroll = false;
+      const header = this.element("header", "lookup-header");
+      const original = this.element("div", "lookup-original", text);
+      header.append(original, this.closeButton());
+      const translated = this.element("div", "lookup-loading", "正在翻译…");
+      this.card.replaceChildren(header, translated, this.grammarPanel(text, request));
+      this.open();
       try {
         const response = await this.sendNative({ action: "translate_selection", text });
         if (request !== this.sequence) return;
         if (!response || !response.ok) {
-          this.renderError(text, response && response.message);
-          return;
+          translated.className = "lookup-error";
+          translated.textContent = response?.message || "翻译失败";
+        } else {
+          const translation = response.translation;
+          original.textContent = translation.sourceText || text;
+          translated.className = "lookup-translation";
+          translated.textContent = translation.translatedText || "";
+          const source = ClipperUi.translationSourceLabel(translation);
+          translated.after(this.element("div", "lookup-source", `来源：${source}`));
         }
-        this.renderTranslation(response.translation);
       } catch (_error) {
-        if (request === this.sequence) this.renderError(text, "无法连接本地翻译服务");
+        if (request !== this.sequence) return;
+        translated.className = "lookup-error";
+        translated.textContent = "无法连接本地翻译服务";
       }
+      this.open();
     }
 
-    renderLoading(word, message = "正在查询释义…", className = "lookup-word") {
+    renderLoading(word) {
       this.card.replaceChildren();
-      const title = this.element("strong", className, word);
-      const loading = this.element("div", "lookup-loading", message);
+      const title = this.element("strong", "lookup-word", word);
+      const loading = this.element("div", "lookup-loading", "正在查询释义…");
       this.card.append(title, loading);
       this.open();
     }
@@ -195,20 +213,58 @@
       void chrome.storage.local.set(settings);
     }
 
-    renderTranslation(translation) {
-      this.card.replaceChildren();
-      const header = this.element("header", "lookup-header");
-      header.append(
-        this.element("div", "lookup-original", translation.sourceText || ""),
-        this.closeButton(),
-      );
-      const translated = this.element(
-        "div", "lookup-translation", translation.translatedText || "",
-      );
-      const sourceName = translation.source === "youdao" ? "有道翻译" : "百度翻译";
-      const source = this.element("div", "lookup-source", `来源：${sourceName}`);
-      this.card.append(header, translated, source);
-      this.open();
+    grammarPanel(text, request) {
+      const panel = this.element("section", "lookup-extra lookup-grammar");
+      const button = this.element("button", "lookup-action lookup-grammar-button", "AI 语法分析");
+      button.type = "button";
+      const status = this.element("div", "lookup-grammar-status");
+      status.setAttribute("role", "status");
+      panel.append(button, status);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        status.textContent = "正在逐句分析…";
+        this.open();
+        try {
+          const response = await this.sendNative({ action: "analyze_grammar", text });
+          if (request !== this.sequence) return;
+          if (!response?.ok) {
+            status.textContent = response?.message === "不支持的操作"
+              ? "请更新本地宿主并重新加载扩展后再分析"
+              : response?.message || "语法分析失败，请重试";
+          } else if (!response.sentences.length) {
+            status.textContent = "未识别到完整句子，请选中完整的英文句子";
+          } else {
+            const sentences = response.sentences.map((sentence, index) => this.grammarSentence(sentence, index));
+            button.remove();
+            status.textContent = `逐句语法分析 · ${sentences.length} 句`;
+            panel.append(...sentences);
+          }
+        } catch (_error) {
+          if (request === this.sequence) status.textContent = "语法分析失败，请重试";
+        } finally {
+          if (request === this.sequence) {
+            button.disabled = false;
+            this.open();
+          }
+        }
+      });
+      return panel;
+    }
+
+    grammarSentence(sentence, index) {
+      const section = this.element("section", "lookup-group");
+      const title = this.element("h3", "lookup-grammar-sentence", `${index + 1}. ${sentence.text}`);
+      const list = this.element("dl", "lookup-grammar-parts");
+      for (const part of sentence.parts) {
+        const component = this.element("dt");
+        component.append(this.element("strong", "", part.text), " ", this.element("span", "lookup-pos", part.role));
+        const form = this.element("dd", "", part.note ? `${part.form} · ${part.note}` : part.form);
+        list.append(component, form);
+      }
+      const core = this.element("p", "lookup-grammar-core");
+      core.append(this.element("span", "lookup-pos", "最简主干"), " ", this.element("strong", "", sentence.core));
+      section.append(title, list, core);
+      return section;
     }
 
     definitionGroup(group) {
