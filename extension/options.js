@@ -17,6 +17,7 @@ const DEFAULTS = {
 };
 const NATIVE_PROTOCOL_VERSION = 4;
 const PROTOCOL_RELOAD_COOLDOWN_MS = 15_000;
+let canSuggestAi = true;
 
 const elements = {
   sectionFile: document.querySelector("#section-file"),
@@ -94,11 +95,27 @@ function populateDictionaries(dictionaries, selected) {
   elements.dictionaryStatus.classList.toggle("ready", ready);
 }
 
+function updateProviderFields() {
+  const useAi = elements.translationProvider.value === "ai";
+  document.querySelector("#baidu-settings").hidden = useAi;
+  document.querySelector("#youdao-settings").hidden = useAi;
+}
+
+function suggestAiProvider() {
+  if (!canSuggestAi || elements.appId.value.trim() || elements.secretKey.value.trim()) return;
+  if (!elements.aiApiKey.value.trim() || !elements.aiModel.value.trim()) return;
+  elements.translationProvider.value = "ai";
+  updateProviderFields();
+}
+
 function applySettings(settings) {
   const raw = { ...DEFAULTS, ...(settings || {}) };
   const value = { ...raw, ...ClipperUi.normalizeSettings(raw) };
   elements.sectionFile.value = value.sectionFile;
   elements.appendFile.value = value.appendFile;
+  const warning = document.querySelector("#note-warning");
+  warning.textContent = value.status === "created" ? "" : value.message || "";
+  warning.hidden = !warning.textContent;
   populateSections(value.sections, value.selectedSection);
   populateDictionaries(value.dictionaries, value.activeDictionary);
   elements.credentialStatus.textContent = value.credentialsConfigured ? "已安全配置" : "未配置";
@@ -108,6 +125,8 @@ function applySettings(settings) {
     : "未配置";
   elements.youdaoCredentialStatus.classList.toggle("ready", value.youdaoCredentialsConfigured);
   elements.translationProvider.value = value.translationProvider;
+  canSuggestAi = !value.credentialsConfigured;
+  updateProviderFields();
   elements.aiProtocol.value = value.aiProtocol;
   elements.aiEndpoint.value = value.aiEndpoint;
   elements.aiModel.value = value.aiModel;
@@ -148,21 +167,26 @@ async function browse(target) {
   if (!response || response.status === "cancelled") return;
   if (!response.ok) return showMessage(response.message || "选择文件失败", true);
   input.value = response.path;
-  if (target === "section") populateSections(response.sections, response.sections.at(-1));
+  if (target === "section") {
+    const current = elements.section.value;
+    populateSections(response.sections, response.sections.includes(current) ? current : response.sections.at(-1));
+  }
   showMessage("文件已选择，保存后生效。");
 }
 
 async function save() {
   showMessage("正在保存…");
+  suggestAiProvider();
+  const traditional = elements.translationProvider.value === "traditional";
   const response = await callNative({
     action: "save_settings",
     sectionFile: elements.sectionFile.value,
     appendFile: elements.appendFile.value,
     selectedSection: elements.section.value,
-    appId: elements.appId.value,
-    secretKey: elements.secretKey.value,
-    youdaoAppKey: elements.youdaoAppKey.value,
-    youdaoSecretKey: elements.youdaoSecretKey.value,
+    appId: traditional ? elements.appId.value : "",
+    secretKey: traditional ? elements.secretKey.value : "",
+    youdaoAppKey: traditional ? elements.youdaoAppKey.value : "",
+    youdaoSecretKey: traditional ? elements.youdaoSecretKey.value : "",
     activeDictionary: elements.dictionary.value,
     translationProvider: elements.translationProvider.value,
     aiProtocol: elements.aiProtocol.value,
@@ -177,7 +201,7 @@ async function save() {
   elements.youdaoSecretKey.value = "";
   elements.aiApiKey.value = "";
   applySettings(response);
-  showMessage("设置已保存，右键菜单已更新。");
+  showMessage(response.message ? `设置已保存。${response.message}` : "设置已保存，右键菜单已更新。");
 }
 
 async function createSection() {
@@ -280,11 +304,18 @@ async function testAiTranslation() {
 
 document.querySelector("#test-ai").addEventListener("click", testAiTranslation);
 document.querySelector("#fetch-ai-models").addEventListener("click", fetchAiModels);
-document.querySelector("#ai-model-select").addEventListener("change", selectAiModel);
-elements.aiModel.addEventListener("input", syncAiModelSelection);
+elements.translationProvider.addEventListener("change", () => {
+  canSuggestAi = false;
+  updateProviderFields();
+});
+document.querySelector("#ai-model-select").addEventListener("change", () => {
+  selectAiModel();
+  suggestAiProvider();
+});
+elements.aiModel.addEventListener("input", () => { syncAiModelSelection(); suggestAiProvider(); });
 elements.aiProtocol.addEventListener("change", () => { updateAiEndpointHint(); resetAiModels(); });
 elements.aiEndpoint.addEventListener("input", resetAiModels);
-elements.aiApiKey.addEventListener("input", resetAiModels);
+elements.aiApiKey.addEventListener("input", () => { resetAiModels(); suggestAiProvider(); });
 document.querySelectorAll("[data-browse]").forEach((button) => {
   button.addEventListener("click", () => browse(button.dataset.browse));
 });

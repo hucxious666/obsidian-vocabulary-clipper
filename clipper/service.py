@@ -136,8 +136,12 @@ class ClipperService:
             existing = self.config_store.load()
         except SettingsValidationError:
             existing = None
-        app_id = str(message.get("appId") or (existing.app_id if existing else ""))
-        secret_key = str(message.get("secretKey") or (existing.secret_key if existing else ""))
+        app_id = str(message.get("appId") or "").strip() or (existing.app_id if existing else "")
+        secret_key = str(message.get("secretKey") or "").strip() or (existing.secret_key if existing else "")
+        ai_settings = self._ai_settings(message, existing)
+        if ("translationProvider" not in message and not (app_id or secret_key)
+                and ai_settings["ai_api_key"] and ai_settings["ai_model"]):
+            ai_settings["translation_provider"] = "ai"
         new_youdao_app_key = str(message.get("youdaoAppKey") or "").strip()
         new_youdao_secret_key = str(message.get("youdaoSecretKey") or "").strip()
         if bool(new_youdao_app_key) != bool(new_youdao_secret_key):
@@ -157,7 +161,7 @@ class ClipperService:
             secret_key=secret_key,
             youdao_app_key=youdao_app_key,
             youdao_secret_key=youdao_secret_key,
-            **self._ai_settings(message, existing),
+            **ai_settings,
             dictionary_id=str(
                 message.get("activeDictionary")
                 or message.get("dictionaryId")
@@ -166,7 +170,7 @@ class ClipperService:
         )
         if self.dictionary_repository:
             self.dictionary_repository.require_installed(config.dictionary_id)
-        self.config_store.save(config)
+        self.config_store.save(config, previous=existing)
         return {"ok": True, "status": "saved", **self._public_settings()}
 
     def _ai_settings(self, message: dict, existing: AppConfig | None) -> dict:
@@ -201,6 +205,8 @@ class ClipperService:
 
     def _test_connection(self) -> dict:
         config = self.config_store.load()
+        self.config_store.validate_path(config.section_file)
+        self.config_store.validate_path(config.append_file)
         self._require_dictionary(config.dictionary_id)
         if config.translation_provider == "ai":
             self.ai_factory(config).translate("Connection test.")
@@ -214,16 +220,23 @@ class ClipperService:
 
     def _lookup_definition(self, message: dict) -> dict:
         word = normalize_selection(str(message.get("text") or ""))
-        entry = self._lookup_entry(self.config_store.load(), word)
+        config = self.config_store.load()
+        entry = self._lookup_entry(config, word)
         payload = definition_payload(entry)
         if not payload["groups"]:
-            config = self.config_store.load()
-            translation = self.translator_factory(config.app_id, config.secret_key).translate(word)
+            translation = self._translate_word(config, word)
+            source = "ai" if config.translation_provider == "ai" else "baidu"
             payload.update({
-                "source": "baidu", "sourceId": "baidu", "sourceName": "百度翻译",
+                "source": source, "sourceId": source,
+                "sourceName": f"AI 翻译 · {config.ai_model}" if source == "ai" else "百度翻译",
                 "groups": [{"partOfSpeech": "释义", "definitions": [translation]}],
             })
         return {"ok": True, "status": "ok", "definition": payload}
+
+    def _translate_word(self, config: AppConfig, word: str) -> str:
+        if config.translation_provider == "ai":
+            return self.ai_factory(config).translate(word)
+        return self.translator_factory(config.app_id, config.secret_key).translate(word)
 
     def _translate_selection(self, message: dict) -> dict:
         return translate_selection(
@@ -252,13 +265,13 @@ class ClipperService:
         word = normalize_selection(str(message.get("text") or ""))
         config = self.config_store.load()
         try:
-            path = Path(config.section_file if target == "section" else config.append_file)
+            path = self.config_store.validate_path(
+                config.section_file if target == "section" else config.append_file
+            )
             section = str(message.get("sectionName") or config.selected_section) if target == "section" else None
             ensure_not_duplicate(path, target, section, word)
             dictionary_entry = self._lookup_entry(config, word)
-            meaning = markdown_meaning(dictionary_entry)
-            if not meaning:
-                meaning = self.translator_factory(config.app_id, config.secret_key).translate(word)
+            meaning = markdown_meaning(dictionary_entry) or self._translate_word(config, word)
             result = write_entry_atomic(
                 path,
                 target,
@@ -283,13 +296,14 @@ class ClipperService:
     def _select_section(self, message: dict) -> dict:
         config = self.config_store.load()
         name = normalize_section_name(str(message.get("sectionName") or ""))
-        self.config_store.save(replace(config, selected_section=name))
+        self.config_store.validate_path(config.section_file)
+        self.config_store.save(replace(config, selected_section=name), previous=config)
         return {"ok": True, "status": "selected", **self.config_store.public_settings()}
 
     def _create_section(self, message: dict, add_entry: bool) -> dict:
         config = self.config_store.load()
         name = normalize_section_name(str(message.get("sectionName") or ""))
-        path = Path(config.section_file)
+        path = self.config_store.validate_path(config.section_file)
         original = path.read_bytes()
         entry = None
         word = ""
@@ -297,13 +311,11 @@ class ClipperService:
         if add_entry:
             word = normalize_selection(str(message.get("text") or ""))
             dictionary_entry = self._lookup_entry(config, word)
-            meaning = markdown_meaning(dictionary_entry)
-            if not meaning:
-                meaning = self.translator_factory(config.app_id, config.secret_key).translate(word)
+            meaning = markdown_meaning(dictionary_entry) or self._translate_word(config, word)
             entry = (word, dictionary_entry.phonetic, meaning, meaning_style)
         result = create_section_atomic(path, name, self.backup_root, entry)
         try:
-            self.config_store.save(replace(config, selected_section=name))
+            self.config_store.save(replace(config, selected_section=name), previous=config)
         except Exception:
             restore_bytes_atomic(path, original)
             raise
@@ -312,7 +324,7 @@ class ClipperService:
             if add_entry
             else {"ok": True, "status": "created", "message": f"已创建 {name}"}
         )
-        return {**response, **self._public_settings()}
+        return {**self._public_settings(), **response}
 
     def _lookup_entry(self, config: AppConfig, word: str):
         if self.dictionary_repository:
@@ -331,7 +343,7 @@ class ClipperService:
         if not self.dictionary_repository and dictionary_id != "ecdict":
             raise LookupNotFound("未知的离线词典")
         self._require_dictionary(dictionary_id)
-        self.config_store.save(replace(config, dictionary_id=dictionary_id))
+        self.config_store.save(replace(config, dictionary_id=dictionary_id), previous=config)
         return {"ok": True, "status": "selected", **self._public_settings()}
 
     def _public_settings(self) -> dict:

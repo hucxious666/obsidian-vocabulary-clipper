@@ -89,27 +89,34 @@ class ConfigStore:
             raise SettingsValidationError("Markdown 文件必须使用 UTF-8 编码") from error
         return find_sections(text)
 
-    def _chapters(self, path: Path) -> list[int]:
-        return [
-            int(name.removeprefix("Chapter "))
-            for name in self._sections(path)
-            if name.startswith("Chapter ") and name.removeprefix("Chapter ").isdigit()
-        ]
-
-    def save(self, config: AppConfig) -> None:
-        section_file = self.validate_path(config.section_file)
-        append_file = self.validate_path(config.append_file)
-        sections = self._sections(section_file)
-        selected = next(
-            (name for name in sections if name.casefold() == config.selected_section.casefold()),
-            None,
-        )
-        if selected is None:
-            raise SettingsValidationError("所选章节不存在")
+    def save(self, config: AppConfig, *, previous: AppConfig | None = None) -> None:
+        # 笔记移位后仍可更新翻译配置，但不能借此指定无效的新路径或章节。
+        try:
+            section_file = self.validate_path(config.section_file)
+        except SettingsValidationError:
+            if (not previous or previous.section_file != config.section_file
+                    or previous.selected_section != config.selected_section):
+                raise
+            section_file = previous.section_file
+            selected = previous.selected_section
+        else:
+            sections = self._sections(section_file)
+            selected = next(
+                (name for name in sections if name.casefold() == config.selected_section.casefold()),
+                None,
+            )
+            if selected is None:
+                raise SettingsValidationError("所选章节不存在")
+        try:
+            append_file = self.validate_path(config.append_file)
+        except SettingsValidationError:
+            if not previous or previous.append_file != config.append_file:
+                raise
+            append_file = previous.append_file
         if bool(config.app_id.strip()) != bool(config.secret_key.strip()):
             raise SettingsValidationError("百度 APP ID 和密钥必须同时填写")
         if config.translation_provider == "traditional" and not config.app_id.strip():
-            raise SettingsValidationError("百度 APP ID 和密钥不能为空")
+            raise SettingsValidationError("当前选择了百度翻译，请填写 APP ID 和密钥，或切换到 AI 翻译")
         if config.translation_provider == "ai" and (not config.ai_api_key or not config.ai_model):
             raise SettingsValidationError("请填写 AI API Key 和模型名称")
         if bool(config.youdao_app_key.strip()) != bool(config.youdao_secret_key.strip()):
@@ -149,13 +156,10 @@ class ConfigStore:
         selected = payload.get("selected_section")
         if not selected:
             selected = f"Chapter {int(payload.get('selected_chapter', 0))}"
+        # 查词和翻译不依赖笔记是否在线；仅在实际访问文件时校验路径。
         return AppConfig(
-            section_file=str(
-                self.validate_path(payload.get("section_file") or payload.get("chapter_file", ""))
-            ),
-            append_file=str(
-                self.validate_path(payload.get("append_file") or payload.get("news_file", ""))
-            ),
+            section_file=str(payload.get("section_file") or payload.get("chapter_file", "")),
+            append_file=str(payload.get("append_file") or payload.get("news_file", "")),
             selected_section=str(selected),
             app_id=self._unprotect_optional(credentials.get("id", "")),
             secret_key=self._unprotect_optional(credentials.get("key", "")),
@@ -171,9 +175,17 @@ class ConfigStore:
 
     def public_settings(self) -> dict:
         config = self.load()
-        section_path = Path(config.section_file)
-        sections = self._sections(section_path)
-        return {
+        unavailable = []
+        try:
+            sections = self._sections(self.validate_path(config.section_file))
+        except (SettingsValidationError, OSError):
+            sections = [config.selected_section]
+            unavailable.append("章节笔记")
+        try:
+            self.validate_path(config.append_file)
+        except (SettingsValidationError, OSError):
+            unavailable.append("末尾追加笔记")
+        settings = {
             "sectionFile": config.section_file,
             "appendFile": config.append_file,
             "selectedSection": config.selected_section,
@@ -181,7 +193,10 @@ class ConfigStore:
             "chapterFile": config.section_file,
             "newsFile": config.append_file,
             "selectedChapter": config.selected_chapter,
-            "chapters": self._chapters(section_path),
+            "chapters": [
+                int(name.removeprefix("Chapter ")) for name in sections
+                if name.startswith("Chapter ") and name.removeprefix("Chapter ").isdigit()
+            ],
             "credentialsConfigured": bool(config.app_id and config.secret_key),
             "youdaoCredentialsConfigured": bool(
                 config.youdao_app_key and config.youdao_secret_key
@@ -193,6 +208,9 @@ class ConfigStore:
             "aiModel": config.ai_model,
             "aiCredentialsConfigured": bool(config.ai_api_key),
         }
+        if unavailable:
+            settings["message"] = f"{'、'.join(unavailable)}不可用。翻译不受影响，写入前请重新选择文件。"
+        return settings
 
     def _unprotect_optional(self, value: str) -> str:
         return self.protector.unprotect(value) if value else ""

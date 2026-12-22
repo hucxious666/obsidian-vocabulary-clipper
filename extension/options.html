@@ -15,6 +15,7 @@
 
     <section>
       <h2>Markdown 文件</h2>
+      <p class="hint" id="note-warning" role="status" hidden></p>
       <label for="section-file">章节笔记</label>
       <div class="path-row"><input id="section-file" type="text"><button data-browse="section">浏览…</button></div>
       <label for="append-file">末尾追加笔记</label>
@@ -60,12 +61,12 @@
         <option value="traditional">百度翻译（有道后备）</option>
         <option value="ai">AI 翻译</option>
       </select>
-      <p class="hint">保存后用于网页和 PDF 的英文短语、句子翻译。单词继续优先查询离线词典。</p>
+      <p class="hint">单词优先查离线词典。词典没有释义时，使用这里选择的翻译服务。</p>
     </section>
 
     <section>
       <div class="section-title"><h2>AI 翻译</h2><span id="ai-credential-status" class="status">未配置</span></div>
-      <p class="hint">选区文字会发送至下面填写的服务，按该服务计费。API Key 使用 Windows DPAPI 加密保存在本机。</p>
+      <p class="hint">使用 AI 翻译无需百度凭据。选区文字会发送至下方服务，按该服务计费。API Key 在本机加密保存。</p>
       <label for="ai-protocol">接口协议</label>
       <select id="ai-protocol">
         <option value="responses">OpenAI Responses</option>
@@ -94,16 +95,16 @@
       <pre id="ai-preview" class="preview" hidden></pre>
     </section>
 
-    <section>
+    <section id="baidu-settings" hidden>
       <div class="section-title"><h2>百度翻译</h2><span id="credential-status" class="status">未配置</span></div>
-      <p class="hint">AI 翻译模式下可不填写；离线词典缺少释义时的百度兜底仍需要此凭据。已配置时留空保持不变。</p>
+      <p class="hint">选择百度翻译时需要 APP ID 和密钥。已配置时留空保持不变。</p>
       <label for="app-id">APP ID</label>
       <input id="app-id" type="password" autocomplete="off" placeholder="输入新的 APP ID">
       <label for="secret-key">密钥</label>
       <input id="secret-key" type="password" autocomplete="off" placeholder="输入新的密钥">
     </section>
 
-    <section>
+    <section id="youdao-settings" hidden>
       <div class="section-title"><h2>有道文本翻译后备</h2><span id="youdao-credential-status" class="status">未配置</span></div>
       <p class="hint">百度翻译失败时自动使用有道 NMT。凭据使用 Windows DPAPI 加密，测试结果不会写入笔记或缓存。</p>
       <label for="youdao-app-key">App Key</label>
