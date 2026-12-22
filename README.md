@@ -105,7 +105,7 @@ DeepSeek 可选择 Chat Completions，地址填 `https://api.deepseek.com/chat/c
 - 选区只发送给所选 AI 服务，不携带整页、PDF 文件或笔记内容。失败时显示错误，不自动发送给另一个服务。AI 输出按纯文本展示。
 - 地址要求 HTTPS，本机 `localhost`、`127.0.0.1` 和 `::1` 可用 HTTP；禁止带凭据、查询参数或片段的地址，并拒绝重定向。
 - 使用非流式请求，网络超时为 45 秒。截断、空结果及错误响应不会显示为成功译文；Responses 从 `output` 中提取 `output_text`，跳过推理内容。
-- OpenAI 两种协议均发送 `store: false`；第三方服务的数据处理以其自身约定为准。
+- OpenAI 两种协议均发送 `store: false`。使用 [Gemini 官方兼容接口](https://ai.google.dev/gemini-api/docs/openai) 时，选择 Chat Completions，地址填 `https://generativelanguage.googleapis.com/v1beta/openai`；请求会省略 Google 不支持的 `store`，并去掉模型 ID 开头的 `models/`。第三方服务的数据处理以其自身约定为准。
 
 已有安装更新：在仓库目录运行 `pwsh -File .\install.ps1 -SkipDictionary -NoOpenChrome`，然后在 `chrome://extensions` 重新加载扩展并刷新已打开的网页／PDF。仅修改仓库文件不会自动更新安装目录。
 

@@ -53,6 +53,32 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise AiTranslateError("AI 服务返回重定向，请填写最终 API 地址")
 
 
+def _bad_request_hint(error: urllib.error.HTTPError) -> str:
+    # 错误正文可能包含密钥或选区，只返回已知原因对应的提示。
+    fallback = "请求参数无效，请检查接口协议和模型 ID"
+    try:
+        body = json.loads(error.read(16_384))
+    except (OSError, ValueError, RecursionError):
+        return fallback
+    if isinstance(body, list) and body:
+        body = body[0]
+    detail = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(detail, dict):
+        return fallback
+    message = str(detail.get("message", "")).lower()
+    if 'unknown name "store"' in message or detail.get("param") == "store":
+        return "当前接口不支持 store 参数，请检查接口地址和协议"
+    if "api key not valid" in message or "api key expired" in message:
+        return "API Key 无效或已过期，请重新配置"
+    if "billing" in message or "free tier" in message:
+        return "服务要求检查项目结算或免费额度，请查看服务商控制台"
+    if "user location is not supported" in message:
+        return "当前地区不支持使用此服务"
+    if detail.get("param") == "model" or "model" in message:
+        return "请检查模型 ID，以及该模型是否支持当前接口"
+    return fallback
+
+
 def _request_json(request: urllib.request.Request) -> dict:
     try:
         with urllib.request.build_opener(_NoRedirect()).open(request, timeout=REQUEST_TIMEOUT) as response:
@@ -61,13 +87,14 @@ def _request_json(request: urllib.request.Request) -> dict:
             raise AiTranslateError("AI 响应过大，请缩短选区后重试")
         result = json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as error:
-        error.close()
         messages = {
             401: "认证失败，请检查 API Key", 403: "无权访问，请检查 Key 和模型权限",
             402: "账户余额不足", 404: "接口或模型不存在，请检查地址和模型名",
             429: "请求频率或额度受限，请稍后重试",
         }
-        raise AiTranslateError(f"AI 服务：{messages.get(error.code, '请求失败')}（HTTP {error.code}）") from None
+        with error:
+            hint = _bad_request_hint(error) if error.code == 400 else messages.get(error.code, "请求失败")
+        raise AiTranslateError(f"AI 服务：{hint}（HTTP {error.code}）") from None
     except (OSError, urllib.error.URLError):
         raise AiTranslateError("AI 服务连接失败或超时，请检查服务地址与网络") from None
     except (UnicodeError, json.JSONDecodeError):
@@ -90,7 +117,11 @@ def _request_payload(config, text: str, instructions: str = TRANSLATION_PROMPT) 
             payload.update({"system": instructions, "max_tokens": MAX_OUTPUT_TOKENS})
         else:
             headers["Authorization"] = f"Bearer {config.ai_api_key}"
-            payload["store"] = False
+            if urllib.parse.urlsplit(config.ai_endpoint).hostname == "generativelanguage.googleapis.com":
+                # Gemini 的兼容接口不接受 store，聊天请求使用不带资源前缀的模型 ID。
+                payload["model"] = config.ai_model.removeprefix("models/")
+            else:
+                payload["store"] = False
             payload["messages"].insert(0, {"role": "system", "content": instructions})
     return headers, payload
 
