@@ -72,11 +72,12 @@
       const request = ++this.sequence;
       this.anchor = anchor;
       this.dismissOnScroll = false;
-      const header = this.element("header", "lookup-header");
+      const header = this.element("header", "lookup-header lookup-topbar");
+      header.append(this.element("strong", "lookup-title", "划词翻译"), this.closeButton());
       const original = this.element("div", "lookup-original", text);
-      header.append(original, this.closeButton());
       const translated = this.element("div", "lookup-loading", "正在翻译…");
-      this.card.replaceChildren(header, translated, this.grammarPanel(text, request));
+      this.card.replaceChildren(header, original, translated, this.grammarPanel(text, request));
+      this.card.scrollTop = 0;
       this.open();
       try {
         const response = await this.sendNative({ action: "translate_selection", text });
@@ -101,10 +102,11 @@
     }
 
     renderLoading(word) {
-      this.card.replaceChildren();
-      const title = this.element("strong", "lookup-word", word);
+      const header = this.element("header", "lookup-header");
+      header.append(this.element("strong", "lookup-word", word), this.closeButton());
       const loading = this.element("div", "lookup-loading", "正在查询释义…");
-      this.card.append(title, loading);
+      this.card.replaceChildren(header, loading);
+      this.card.scrollTop = 0;
       this.open();
     }
 
@@ -182,6 +184,7 @@
       input.className = "lookup-section-input";
       input.maxLength = 80;
       input.placeholder = "新章节名称";
+      input.setAttribute("aria-label", "新章节名称");
       const create = this.actionButton("新建并加入", () => ({
         action: "create_section_and_add_entry",
         sectionName: input.value,
@@ -253,7 +256,8 @@
 
     grammarSentence(sentence, index) {
       const section = this.element("section", "lookup-group");
-      const title = this.element("h3", "lookup-grammar-sentence", `${index + 1}. ${sentence.text}`);
+      const title = this.element("h3", "lookup-grammar-sentence");
+      title.append(this.element("span", "lookup-index", String(index + 1)), sentence.text);
       const list = this.element("dl", "lookup-grammar-parts");
       for (const part of sentence.parts) {
         const component = this.element("dt");
@@ -303,7 +307,7 @@
     closeButton() {
       const button = this.element("button", "lookup-close", "×");
       button.type = "button";
-      button.setAttribute("aria-label", "关闭释义");
+      button.setAttribute("aria-label", "关闭浮层");
       button.addEventListener("click", () => this.close());
       return button;
     }

@@ -54,6 +54,20 @@ function showMessage(text, error = false) {
   elements.message.classList.toggle("error", error);
 }
 
+const categories = document.querySelectorAll("nav button[aria-controls]");
+for (const button of categories) {
+  button.addEventListener("click", () => {
+    if (button.hasAttribute("aria-current")) return;
+    for (const item of categories) {
+      const page = document.getElementById(item.getAttribute("aria-controls"));
+      page.hidden = item !== button;
+      if (item === button) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
+    document.querySelector(".pages").scrollTop = 0;
+  });
+}
+
 async function recoverNativeProtocol(response) {
   if (!ClipperUi.nativeProtocolMismatch(response, NATIVE_PROTOCOL_VERSION)) return false;
   const state = await chrome.storage.local.get({ nativeProtocolReloadAt: 0 });
@@ -133,7 +147,7 @@ function applySettings(settings) {
   elements.aiCredentialStatus.textContent = value.aiCredentialsConfigured ? "已安全配置" : "未配置";
   elements.aiCredentialStatus.classList.toggle("ready", value.aiCredentialsConfigured);
   updateAiEndpointHint();
-  resetAiModels();
+  resetAiModels("填好地址和 Key 即可获取模型，也可直接填写模型 ID。");
 }
 
 async function load() {
@@ -214,7 +228,7 @@ async function createSection() {
     return showMessage((response && response.message) || "新增章节失败", true);
   }
   elements.newSection.value = "";
-  applySettings(response);
+  populateSections(response.sections, response.selectedSection);
   showMessage(`已新增并选择章节：${response.selectedSection}`);
 }
 
@@ -243,7 +257,7 @@ async function testConnection() {
 async function refreshDictionaries() {
   const response = await callNative({ action: "get_settings" });
   if (!response || !response.ok) return showMessage((response && response.message) || "刷新失败", true);
-  applySettings(response);
+  populateDictionaries(response.dictionaries, response.activeDictionary);
   showMessage("词典安装状态已刷新。");
 }
 
@@ -259,10 +273,10 @@ async function selectDictionary() {
   if (await recoverNativeProtocol(response)) return;
   if (!response || !response.ok) {
     const latest = await callNative({ action: "get_settings" });
-    if (latest && latest.ok) applySettings(latest);
+    if (latest && latest.ok) populateDictionaries(latest.dictionaries, latest.activeDictionary);
     return showMessage((response && response.message) || "切换词典失败", true);
   }
-  applySettings(response);
+  populateDictionaries(response.dictionaries, response.activeDictionary);
   const active = response.dictionaries.find((item) => item.id === response.activeDictionary);
   showMessage(`当前词典已切换为 ${active ? active.name : response.activeDictionary}。`);
 }
@@ -275,9 +289,11 @@ async function manageDictionaries() {
 
 function updateAiEndpointHint() {
   const paths = { responses: "/responses", openai: "/chat/completions", anthropic: "/messages" };
-  const suffix = paths[elements.aiProtocol.value];
+  const protocol = elements.aiProtocol.value;
+  const suffix = paths[protocol];
   document.querySelector("#ai-endpoint-hint").textContent =
-    `可填写基础地址（如 https://服务域名/v1）或以 ${suffix} 结尾的完整地址；基础地址会自动补齐接口路径。`;
+    (protocol === "openai" ? "兼容 Gemini、DeepSeek 等。" : "")
+    + `可填基础地址，或以 ${suffix} 结尾的完整地址。`;
 }
 
 async function testAiTranslation() {
@@ -314,7 +330,7 @@ document.querySelector("#ai-model-select").addEventListener("change", () => {
 });
 elements.aiModel.addEventListener("input", () => { syncAiModelSelection(); suggestAiProvider(); });
 elements.aiProtocol.addEventListener("change", () => { updateAiEndpointHint(); resetAiModels(); });
-elements.aiEndpoint.addEventListener("input", resetAiModels);
+elements.aiEndpoint.addEventListener("input", () => resetAiModels());
 elements.aiApiKey.addEventListener("input", () => { resetAiModels(); suggestAiProvider(); });
 document.querySelectorAll("[data-browse]").forEach((button) => {
   button.addEventListener("click", () => browse(button.dataset.browse));

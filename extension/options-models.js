@@ -1,6 +1,6 @@
 let modelListRevision = 0;
 
-function resetAiModels() {
+function resetAiModels(hint = "配置已变化，请重新获取模型列表；当前模型 ID 保留。") {
   modelListRevision += 1;
   const select = document.querySelector("#ai-model-select");
   select.replaceChildren();
@@ -10,7 +10,7 @@ function resetAiModels() {
   select.append(option);
   select.disabled = true;
   document.querySelector("#fetch-ai-models").disabled = false;
-  document.querySelector("#ai-model-status").textContent = "配置已变化，请重新获取模型列表；当前模型 ID 保留。";
+  document.querySelector("#ai-model-status").textContent = hint;
 }
 
 function populateAiModels(models) {

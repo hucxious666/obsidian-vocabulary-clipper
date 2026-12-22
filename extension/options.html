@@ -4,126 +4,176 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Obsidian 词汇采集器设置</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></symbol>
+    <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </svg>
   <main>
-    <header>
-      <div class="mark">W</div>
-      <div><h1>Obsidian 词汇采集器</h1><p>选区查词与翻译，并将单词加入指定章节或笔记末尾。</p></div>
-    </header>
-
-    <section>
-      <h2>Markdown 文件</h2>
-      <p class="hint" id="note-warning" role="status" hidden></p>
-      <label for="section-file">章节笔记</label>
-      <div class="path-row"><input id="section-file" type="text"><button data-browse="section">浏览…</button></div>
-      <label for="append-file">末尾追加笔记</label>
-      <div class="path-row"><input id="append-file" type="text"><button data-browse="append">浏览…</button></div>
-      <label for="section-select">当前章节</label>
-      <select id="section-select"></select>
-      <label for="new-section">新增章节（二级标题）</label>
-      <div class="path-row">
-        <input id="new-section" type="text" maxlength="80" placeholder="例如：Match Review">
-        <button id="create-section" type="button">新增章节</button>
+    <aside>
+      <header>
+        <img class="mark" src="icon.png" alt="">
+        <div><h1>词汇采集器</h1><span>Obsidian</span></div>
+      </header>
+      <nav aria-label="设置分类">
+        <button type="button" aria-controls="general" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>通用设置
+        </button>
+        <button type="button" aria-controls="notes">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18M3 8h4m-4 8h4m5-8h5m-5 4h3"/></svg>笔记与章节
+        </button>
+        <button type="button" aria-controls="translation">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M9 3v3m3 0c-.6 5-3.6 9-9 12m2-9c1.3 3.4 3.4 5.6 6 7m1 5 5-12 5 12m-8-4h6"/></svg>翻译与语法
+        </button>
+      </nav>
+      <div class="privacy">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>凭据在本机加密保存
       </div>
-    </section>
+    </aside>
+    <div class="workspace">
+      <div class="pages">
+        <article id="general" aria-labelledby="general-title">
+          <h2 id="general-title">通用设置</h2>
+          <section>
+            <h3>浏览体验</h3>
+            <div class="switches">
+              <label class="check-row" for="double-click-lookup">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11V5a1 1 0 0 1 1-1h6m4 0h4a1 1 0 0 1 1 1v3M4 15v4a1 1 0 0 0 1 1h3m3-9 10 3-4 2.4 3.4 3.4-1.6 1.6-3.4-3.4-2.4 4Z"/></svg>
+                <span><strong>网页选区查词与翻译</strong><small>选中英文单词查看释义，选中短语或句子查看翻译。</small></span>
+                <input id="double-click-lookup" type="checkbox" role="switch">
+              </label>
+              <label class="check-row" for="auto-open-pdf">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8m-8 4h5"/></svg>
+                <span><strong>自动使用词汇 PDF 阅读器</strong><small>打开 PDF 时直接进入支持划词的阅读器。</small></span>
+                <input id="auto-open-pdf" type="checkbox" role="switch">
+              </label>
+            </div>
+            <p class="hint">读取本地 PDF 需在 Chrome 扩展详情中开启「允许访问文件网址」。</p>
+          </section>
+          <section>
+            <div class="section-title"><h3>离线词典</h3><span id="dictionary-status" class="status">未安装</span></div>
+            <div class="dictionary-actions">
+              <select id="dictionary-select" aria-label="当前词典"><option disabled selected>选择已安装的词典</option></select>
+              <button id="refresh-dictionaries" type="button" title="刷新词典状态" aria-label="刷新状态"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
+              <button id="manage-dictionaries" type="button">管理离线词典</button>
+            </div>
+            <p class="hint">ECDICT 提供英汉释义，Kaikki English 提供英文释义和例句。切换后立即生效。</p>
+            <p class="hint">Kaikki English 压缩包约 498 MB，首次安装需要构建索引。</p>
+          </section>
+        </article>
 
-    <section>
-      <div class="section-title"><h2>离线词典</h2><span id="dictionary-status" class="status">未安装</span></div>
-      <p class="hint">词典保存在本机。ECDICT 提供英汉释义；Kaikki English 提供英文分义项和例句。</p>
-      <label for="dictionary-select">当前词典</label>
-      <select id="dictionary-select"></select>
-      <div class="dictionary-actions">
-        <button id="refresh-dictionaries" type="button">刷新状态</button>
-        <button id="manage-dictionaries" type="button" class="secondary">管理离线词典…</button>
+        <article id="notes" aria-labelledby="notes-title" hidden>
+          <h2 id="notes-title">笔记与章节</h2>
+          <p id="note-warning" role="status" hidden></p>
+          <section>
+            <h3>Markdown 文件</h3>
+            <label for="section-file">章节笔记</label>
+            <div class="path-row">
+              <input id="section-file" type="text" placeholder="选择包含章节的 Markdown 文件">
+              <button data-browse="section" type="button"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>浏览</button>
+            </div>
+            <label for="append-file">末尾追加笔记</label>
+            <div class="path-row">
+              <input id="append-file" type="text" placeholder="选择追加词汇的 Markdown 文件">
+              <button data-browse="append" type="button"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>浏览</button>
+            </div>
+          </section>
+          <section>
+            <h3>章节管理</h3>
+            <label for="section-select">当前章节</label>
+            <select id="section-select"><option disabled selected>请先选择章节笔记</option></select>
+            <label for="new-section">新增章节（二级标题）</label>
+            <div class="path-row">
+              <input id="new-section" type="text" maxlength="80" placeholder="例如：Match Review">
+              <button id="create-section" type="button"><svg class="icon" aria-hidden="true"><use href="#add"/></svg>新增章节</button>
+            </div>
+          </section>
+        </article>
+
+        <article id="translation" aria-labelledby="translation-title" hidden>
+          <h2 id="translation-title">翻译与语法</h2>
+          <section>
+            <div class="provider-row">
+              <label for="translation-provider">翻译来源</label>
+              <select id="translation-provider">
+                <option value="traditional">百度翻译（有道后备）</option>
+                <option value="ai">AI 翻译</option>
+              </select>
+            </div>
+            <p class="hint">用于短语、句子翻译和词典缺失的释义。语法分析始终使用 AI。</p>
+          </section>
+
+          <section>
+            <div class="section-title"><h3>AI 翻译</h3><span id="ai-credential-status" class="status">未配置</span></div>
+            <p class="hint">无需百度凭据。选区会发送至下方服务，费用由服务商收取。</p>
+            <label for="ai-protocol">接口协议</label>
+            <select id="ai-protocol">
+              <option value="responses">OpenAI Responses</option>
+              <option value="openai">OpenAI Chat Completions</option>
+              <option value="anthropic">Anthropic Messages</option>
+            </select>
+            <label for="ai-endpoint">API 地址</label>
+            <input id="ai-endpoint" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+            <p id="ai-endpoint-hint" class="hint"></p>
+            <label for="ai-api-key">API Key</label>
+            <input id="ai-api-key" type="password" autocomplete="off" placeholder="已配置时留空保持不变">
+            <p class="hint">密钥在本机加密保存。更换地址或协议时，需重新填写。</p>
+            <label for="ai-model-select">选择模型</label>
+            <div class="path-row">
+              <select id="ai-model-select" disabled><option value="">请先获取模型列表</option></select>
+              <button id="fetch-ai-models" type="button">获取模型列表</button>
+            </div>
+            <p id="ai-model-status" class="hint" role="status">填好地址和 Key 即可获取模型，无需先保存。</p>
+            <label for="ai-model">模型 ID（也可手动填写）</label>
+            <input id="ai-model" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="填写服务商提供的模型 ID">
+            <label for="ai-test-text">测试句子</label>
+            <div class="path-row">
+              <input id="ai-test-text" type="text" maxlength="500" value="Liverpool are playing well." autocomplete="off">
+              <button id="test-ai" type="button">测试 AI 翻译</button>
+            </div>
+            <p class="hint">测试使用已保存的配置。AI 翻译失败时不会自动切换服务。</p>
+            <pre id="ai-preview" class="preview" hidden></pre>
+          </section>
+
+          <section id="baidu-settings" hidden>
+            <div class="section-title"><h3>百度翻译</h3><span id="credential-status" class="status">未配置</span></div>
+            <p class="hint">使用百度翻译需填写两项凭据。已配置时留空保持不变。</p>
+            <label for="app-id">APP ID</label>
+            <input id="app-id" type="password" autocomplete="off" placeholder="输入新的 APP ID">
+            <label for="secret-key">密钥</label>
+            <input id="secret-key" type="password" autocomplete="off" placeholder="输入新的密钥">
+          </section>
+          <section id="youdao-settings" hidden>
+            <div class="section-title"><h3>有道文本翻译后备</h3><span id="youdao-credential-status" class="status">未配置</span></div>
+            <p class="hint">百度翻译失败时自动使用有道 NMT。测试仅预览，不写入笔记。</p>
+            <label for="youdao-app-key">App Key</label>
+            <input id="youdao-app-key" type="password" autocomplete="off" placeholder="输入新的 App Key">
+            <label for="youdao-secret-key">App Secret</label>
+            <input id="youdao-secret-key" type="password" autocomplete="off" placeholder="输入新的 App Secret">
+            <label for="youdao-test-text">测试句子</label>
+            <div class="path-row">
+              <input id="youdao-test-text" type="text" value="Liverpool are playing well." autocomplete="off">
+              <button id="test-youdao" type="button">测试有道翻译</button>
+            </div>
+            <pre id="youdao-preview" class="preview" hidden></pre>
+          </section>
+        </article>
       </div>
-      <p class="hint">Kaikki English 官方压缩源约 498 MB，首次构建 SQLite 需要一些时间。</p>
-    </section>
-
-    <section>
-      <h2>浏览体验</h2>
-      <label class="check-row" for="double-click-lookup">
-        <input id="double-click-lookup" type="checkbox">
-        <span><strong>网页选区查词与翻译</strong><small>选中英文单词显示释义，选中英文句子显示翻译。</small></span>
-      </label>
-      <label class="check-row" for="auto-open-pdf">
-        <input id="auto-open-pdf" type="checkbox">
-        <span><strong>自动使用词汇 PDF 阅读器</strong><small>顶层 PDF 自动进入支持双击查词的阅读页。</small></span>
-      </label>
-      <p class="hint">本地 PDF 还需在 Chrome 扩展详情中开启“允许访问文件网址”。</p>
-    </section>
-
-    <section>
-      <h2>句子翻译</h2>
-      <label for="translation-provider">翻译来源</label>
-      <select id="translation-provider">
-        <option value="traditional">百度翻译（有道后备）</option>
-        <option value="ai">AI 翻译</option>
-      </select>
-      <p class="hint">单词优先查离线词典。词典没有释义时，使用这里选择的翻译服务。</p>
-    </section>
-
-    <section>
-      <div class="section-title"><h2>AI 翻译</h2><span id="ai-credential-status" class="status">未配置</span></div>
-      <p class="hint">使用 AI 翻译无需百度凭据。选区文字会发送至下方服务，按该服务计费。API Key 在本机加密保存。</p>
-      <label for="ai-protocol">接口协议</label>
-      <select id="ai-protocol">
-        <option value="responses">OpenAI Responses</option>
-        <option value="openai">OpenAI Chat Completions（兼容 DeepSeek 等）</option>
-        <option value="anthropic">Anthropic Messages</option>
-      </select>
-      <label for="ai-endpoint">API 地址</label>
-      <input id="ai-endpoint" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
-      <p id="ai-endpoint-hint" class="hint"></p>
-      <label for="ai-model-select">选择模型</label>
-      <div class="path-row">
-        <select id="ai-model-select" disabled><option value="">请先获取模型列表</option></select>
-        <button id="fetch-ai-models" type="button">获取模型列表</button>
-      </div>
-      <p id="ai-model-status" class="hint" role="status">填写地址和 Key 后即可获取，无需先保存。列表不保证每个模型都支持文本翻译，请选择后测试。</p>
-      <label for="ai-model">模型 ID（也可手动填写）</label>
-      <input id="ai-model" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="填写服务商提供的模型 ID">
-      <label for="ai-api-key">API Key</label>
-      <input id="ai-api-key" type="password" autocomplete="off" placeholder="已配置时留空保持不变">
-      <p class="hint">更换地址或协议时需重新填写 Key。修改后先保存，再测试；AI 失败会显示错误，不自动切换服务。</p>
-      <label for="ai-test-text">测试句子</label>
-      <div class="path-row">
-        <input id="ai-test-text" type="text" maxlength="500" value="Liverpool are playing well." autocomplete="off">
-        <button id="test-ai" type="button" class="secondary">测试 AI 翻译</button>
-      </div>
-      <pre id="ai-preview" class="preview" hidden></pre>
-    </section>
-
-    <section id="baidu-settings" hidden>
-      <div class="section-title"><h2>百度翻译</h2><span id="credential-status" class="status">未配置</span></div>
-      <p class="hint">选择百度翻译时需要 APP ID 和密钥。已配置时留空保持不变。</p>
-      <label for="app-id">APP ID</label>
-      <input id="app-id" type="password" autocomplete="off" placeholder="输入新的 APP ID">
-      <label for="secret-key">密钥</label>
-      <input id="secret-key" type="password" autocomplete="off" placeholder="输入新的密钥">
-    </section>
-
-    <section id="youdao-settings" hidden>
-      <div class="section-title"><h2>有道文本翻译后备</h2><span id="youdao-credential-status" class="status">未配置</span></div>
-      <p class="hint">百度翻译失败时自动使用有道 NMT。凭据使用 Windows DPAPI 加密，测试结果不会写入笔记或缓存。</p>
-      <label for="youdao-app-key">App Key</label>
-      <input id="youdao-app-key" type="password" autocomplete="off" placeholder="输入新的 App Key">
-      <label for="youdao-secret-key">App Secret</label>
-      <input id="youdao-secret-key" type="password" autocomplete="off" placeholder="输入新的 App Secret">
-      <label for="youdao-test-text">测试句子</label>
-      <div class="path-row">
-        <input id="youdao-test-text" type="text" value="Liverpool are playing well." autocomplete="off">
-        <button id="test-youdao" class="secondary">测试有道翻译</button>
-      </div>
-      <pre id="youdao-preview" class="preview" hidden></pre>
-    </section>
-
-    <footer>
-      <span id="message" role="status"></span>
-      <button id="test" class="secondary">测试连接</button>
-      <button id="save" class="primary">保存设置</button>
-    </footer>
+      <footer>
+        <span id="message" role="status"></span>
+        <button id="test" type="button">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 8 4-4m-2 6 4-4m-9 1 6 6m-1-1-4 4a4 4 0 0 1-6-6l4-4m-4 10-4 4"/></svg>测试连接
+        </button>
+        <button id="save" type="button" class="primary">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>保存设置
+        </button>
+      </footer>
+    </div>
   </main>
   <script src="lib.js"></script>
   <script src="options-models.js"></script>

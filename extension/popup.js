@@ -10,8 +10,8 @@ function applyState(settings) {
   if (selected) selected.checked = true;
   currentSection.textContent = settings.selectedSection || "未选择";
   modeHint.textContent = style === "plain"
-    ? "当前为明文模式，扩展图标会显示“明”。"
-    : "当前为遮蔽模式。";
+    ? "新词条将显示释义，工具栏图标会标注「明」。"
+    : "新词条的释义将被遮蔽，已写入的词条不变。";
 }
 
 async function load() {
