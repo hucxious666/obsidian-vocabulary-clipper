@@ -44,6 +44,8 @@ class BaiduTranslator:
         self._salt_factory = salt_factory
 
     def translate(self, text: str) -> str:
+        if not self._app_id or not self._secret_key:
+            raise BaiduTranslateError("离线词典无释义时需要百度翻译，请先配置百度凭据")
         salt = self._salt_factory()
         signature = hashlib.md5(
             f"{self._app_id}{text}{salt}{self._secret_key}".encode("utf-8")
@@ -64,4 +66,3 @@ class BaiduTranslator:
         if not translations:
             raise BaiduTranslateError("百度翻译未返回释义")
         return "；".join(translations)
-

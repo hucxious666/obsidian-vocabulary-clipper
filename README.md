@@ -1,6 +1,6 @@
 # Obsidian 词汇采集器
 
-在普通网页或自带 PDF 阅读器中选中英文内容：单个词显示音标、词性和完整中文释义，短语或句子直接翻译为中文；单词还可写入指定 Obsidian Chapter 或 NEWS Markdown 文件。
+在普通网页或自带 PDF 阅读器中选中英文内容：单个词显示音标、词性和完整中文释义，短语或句子直接翻译为中文；单词还可写入 Obsidian 笔记中的自定义章节或指定笔记末尾。
 
 ## 安装
 
@@ -10,7 +10,9 @@
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-2. 安装器会打开 `chrome://extensions`。开启“开发者模式”，点击“加载已解压的扩展程序”，选择安装器输出的扩展目录：
+2. 安装器会打开“离线词典下载器”。先安装至少一本词典：ECDICT 完整字段版约 63 MB；Kaikki English 官方压缩源当前约 498 MB，构建 SQLite 还需要额外磁盘空间和时间。词典只保存在本机，不进入 Git 仓库。
+
+3. 安装器会打开 `chrome://extensions`。开启“开发者模式”，点击“加载已解压的扩展程序”，选择安装器输出的扩展目录：
 
    ```text
    %LOCALAPPDATA%\ObsidianVocabularyClipper\app\extension
@@ -18,8 +20,10 @@
 
    如需读取本地 PDF，请在扩展的“详情”页开启“允许访问文件网址”。
 
-3. 打开扩展的“详情 → 扩展程序选项”，确认两个 Markdown 路径，选择当前 Chapter，并填写百度翻译 APP ID 与密钥。
-4. 点击“保存设置”，再点击“测试连接”。
+4. 打开扩展的“详情 → 扩展程序选项”，确认 Markdown 路径，刷新词典状态并选择当前词典，然后选择句子翻译来源：百度／有道或 AI，并填写对应凭据。词典下拉框会在切换后立即保存，无需依赖页面底部的“保存设置”。
+5. 点击“保存设置”，再点击“测试连接”。设置页中的“管理离线词典”可以随时重新打开下载器；“刷新状态”只重新读取已安装词典和当前选择。
+
+覆盖安装新版本后，若设置页已经打开，请刷新一次页面。设置页会检测 Native Host 协议版本并自动重新加载扩展，避免继续连接更新前的本地进程；重复点击“管理离线词典”会唤醒已有窗口。
 
 > 百度凭据只由本地 Native Messaging 宿主接收，并使用 Windows DPAPI 加密；扩展存储、源码和日志中不保存明文。由于此前凭据曾出现在聊天内容中，正式使用前建议先在百度控制台轮换。
 
@@ -28,31 +32,88 @@
 - 在普通网页中选中单个英文词，会在选区附近显示分组释义卡片。
 - 选中包含至少两个英文词的短语或句子时，直接显示中文翻译；允许标点、数字和换行，最多 500 字符。
 - 打开在线或本地 PDF 时，扩展默认切换到“词汇 PDF 阅读器”；阅读器支持连续滚动、页码、缩放、适合宽度、下载和返回 Chrome 原阅读器。
-- 释义卡片显示单词、音标、按词性分组的完整中文释义，并提供“加入 Chapter N”和“加入 NEWS”；翻译卡片只显示原文、译文和来源。
+- 释义卡片显示单词、音标和按词性分组的完整中文释义；可选择已有章节、直接新建章节并加入当前单词，或添加到另一份笔记末尾。
+- 在网页或 PDF 里选中一句或多句英文，在翻译卡片点击「AI 语法分析」。每句先标注词性、短语或从句类型及句法作用，再给出删去非必要修饰的英文主干。不完整的短语继续只提供翻译。
 - 原有右键选词菜单继续支持 1–5 个英文单词或短语。
-- 成功时扩展图标短暂显示 `✓`；重复、查询失败或写入失败时弹出通知。
-- Chapter 目标只在当前章节内去重；NEWS 在整个 NEWS 文件内去重。
+- 点击 Chrome 工具栏中的扩展图标，可持续切换“遮蔽释义 / 明文释义”；该模式同时影响加入章节、笔记末尾和“新建并加入”，并会跨 Chrome 重启保留。
+- 明文模式下扩展图标常驻显示 `明`，右键菜单标题带有“（明文）”；成功写入时短暂显示 `✓`，随后恢复模式提示。重复、查询失败或写入失败时弹出通知。
+- 章节目标只在所选章节内去重；“添加到笔记末尾”会在整份目标笔记内去重。
 - 可在扩展设置页分别关闭“网页选区查词与翻译”或“自动使用词汇 PDF 阅读器”。
 
 > Chrome 设置页、Chrome Web Store 等受限页面不允许扩展注入双击查词脚本。若某个在线 PDF 因登录或站点限制无法加载，可点击“返回 Chrome 阅读器”。
 
-## 释义来源
+## 离线词典与释义来源
+
+完整词典数据库不随仓库分发。仓库只包含 `dictionary-catalog.json`、转换代码和下载器；生成的 SQLite 位于：
+
+```text
+%LOCALAPPDATA%\ObsidianVocabularyClipper\app\data\dictionaries
+```
+
+设置页可以在已安装词典之间切换：
+
+- **ECDICT 完整字段版**：英汉词典。SQLite 保留上游的 `definition`、`translation`、`pos`、`collins`、`oxford`、`tag`、`bnc`、`frq`、`exchange`、`detail` 和 `audio` 字段；查词卡片显示中文释义、英文补充释义和学习标签。
+- **Kaikki English（实验性）**：基于 Wiktionary/Wiktextract 的英语单语词典。查词卡片显示英文分义项、标签和普通例句。第一版不会把例句写入 Markdown，也不会把 quotation 当作学习例句。Kaikki 已将当前按语言后处理下载标记为未来弃用，因此清单和转换层保持独立，后续可切换到 Wiktextract 原始数据或自建的固定版本包。
+
+写入笔记时使用当前选中的离线词典；词条有音标但没有可用释义时，使用所选的 AI 或百度翻译补充释义。未安装或损坏的词典不能被选中，也不会产生残缺条目。
+
+### ECDICT 查询规则
 
 写入笔记时按以下顺序查询：
 
 1. ECDICT 作为主要释义来源，保留词性和多条中文释义。
 2. 单词为复数、时态等词形变化时，保留所选单词的音标和拼写，优先使用词元的完整释义。
-3. 只有 ECDICT 释义为空时才调用百度翻译兜底。
+3. 只有 ECDICT 释义为空时才调用所选的翻译服务。
 
-例如 `ignominious` 会写为类似：
+Kaikki 没有中文释义，选择它时 Markdown 中写入英文主释义；音标缺失的词条仍按现有安全规则拒绝写入。
+
+遮蔽模式是默认值，`ignominious` 会写为类似：
 
 ```md
 1. ignominious /.ignәu'miniәs/: <span class="meaning">adj.可耻的；不名誉的；下流的</span>
 ```
 
-## 句子翻译来源
+切换到明文模式后，同一条目的释义不再包含 CSS 标签：
 
-多词选区按以下顺序翻译：
+```md
+1. ignominious /.ignәu'miniәs/: adj.可耻的；不名誉的；下流的
+```
+
+切换只影响后续新增词条，不会迁移或改写已有内容。查词卡片保持现有布局，写入方式只在工具栏 popup 中控制。
+
+## AI 句子翻译
+
+在设置页将“翻译与语法 → 翻译来源”切换为“AI 翻译”，填写接口协议、API 地址和 API Key，点击“获取模型列表”并选择模型（也可手动填写模型 ID），点击“保存设置”，再点击“测试 AI 翻译”。测试读取已保存的配置，结果仅在页面显示，不写入笔记。
+
+已有加密 Key 时，打开设置页会自动获取模型列表。首次获取使用当前填写的地址、协议和 Key，无需先保存或填写模型；获取操作不修改配置、不发送选区文字。模型列表按服务返回顺序展示，Anthropic 自动读取后续分页。获取失败、服务不支持模型列表或返回空列表时，可继续手动填写模型 ID。切换地址、协议或 Key 会清空旧列表，迟到的旧请求结果不会覆盖新设置；现有模型 ID 始终保留，选择后需保存才生效。模型可见不代表支持当前文本接口，请用“测试 AI 翻译”验证。
+
+模型接口依据：[OpenAI List models](https://developers.openai.com/api/reference/resources/models/methods/list)、[Anthropic List Models](https://platform.claude.com/docs/en/api/models/list)。
+
+| 接口协议 | 官方 API 地址示例 | 适用服务 |
+| --- | --- | --- |
+| OpenAI Responses（默认） | `https://api.openai.com/v1/responses` | OpenAI 及支持 Responses 的兼容服务 |
+| OpenAI Chat Completions | `https://api.openai.com/v1/chat/completions` | OpenAI 及支持 Chat Completions 的兼容服务 |
+| Anthropic Messages | `https://api.anthropic.com/v1/messages` | Anthropic 及兼容 Messages 的服务 |
+
+DeepSeek 可选择 Chat Completions，地址填 `https://api.deepseek.com/chat/completions`。模型名称填写服务商账户实际可用的模型 ID，不自动替换模型。地址可以填完整接口，也可以填以 `/v1` 等路径结尾的基础地址，程序会补齐所选协议的路径；仅填写域名时会补 `/v1` 和接口路径。
+
+- 网页与 PDF 的英文短语／句子使用同一翻译来源，沿用至少两个英文词、最多 500 字符的选区规则，目标语言为简体中文。
+- 语法分析复用已保存的 AI 地址、协议、模型和 Key，不受翻译来源选项影响。点击后才为分析发送选区，不写入笔记。
+- 首次配置时，如果没有百度凭据，填好 API Key 并选择或手填模型后会自动选中 AI 翻译。AI 模式无需百度 APP ID 或密钥；切回百度翻译后可继续使用原有凭据。
+- 已配置的笔记移位后，仍可查词、翻译和更新 AI 设置。要继续写入笔记，请在设置页重新选择对应的 Markdown 文件并保存。
+- API Key 由 Native Host 使用 Windows DPAPI 加密保存，不回传设置页、不写入浏览器存储；同一地址和协议下留空保留原 Key，更换地址或协议时需重新填写。
+- 选区只发送给所选 AI 服务，不携带整页、PDF 文件或笔记内容。失败时显示错误，不自动发送给另一个服务。AI 输出按纯文本展示。
+- 地址要求 HTTPS，本机 `localhost`、`127.0.0.1` 和 `::1` 可用 HTTP；禁止带凭据、查询参数或片段的地址，并拒绝重定向。
+- 使用非流式请求，网络超时为 45 秒。截断、空结果及错误响应不会显示为成功译文；Responses 从 `output` 中提取 `output_text`，跳过推理内容。
+- OpenAI 两种协议均发送 `store: false`。使用 [Gemini 官方兼容接口](https://ai.google.dev/gemini-api/docs/openai) 时，选择 Chat Completions，地址填 `https://generativelanguage.googleapis.com/v1beta/openai`；请求会省略 Google 不支持的 `store`，并去掉模型 ID 开头的 `models/`。第三方服务的数据处理以其自身约定为准。
+
+已有安装更新：在仓库目录运行 `pwsh -File .\install.ps1 -SkipDictionary -NoOpenChrome`，然后在 `chrome://extensions` 重新加载扩展并刷新已打开的网页／PDF。仅修改仓库文件不会自动更新安装目录。
+
+接口依据：[OpenAI Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses)、[Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)、[Anthropic Messages](https://platform.claude.com/docs/en/api/http/messages/create)、[DeepSeek](https://api-docs.deepseek.com/)。
+
+## 传统句子翻译来源
+
+保留“百度翻译（有道后备）”模式时，多词选区按以下顺序翻译（旧配置默认保持此模式）：
 
 1. 优先调用百度文本翻译。
 2. 百度出现网络、签名、额度或空结果错误时，若已配置有道凭据，则调用有道 NMT 文本翻译后备。
@@ -62,11 +123,13 @@
 
 官方文档：[有道文本翻译 API](https://ai.youdao.com/DOCSIRMA/html/trans/api/wbfy/index.html)
 
-## 默认文件
+## 章节格式与默认文件
 
-- Chapter：`D:\obsidian\repository\Workhouse\study\词汇积累-蒙蔽版.md`
-- NEWS：`D:\obsidian\repository\Workhouse\study\NEWS WORD - COVERED.md`
-- 当前章节：`chapter 22`
+- 新增章节统一追加为标准二级标题，例如 `## Match Review`。
+- 现有标准二级标题都会出现在章节列表中；旧式 `Chapter N` 标题仍可识别，无需手动迁移。
+- 章节笔记默认值：`D:\obsidian\repository\Workhouse\study\词汇积累-蒙蔽版.md`
+- 末尾追加笔记默认值：`D:\obsidian\repository\Workhouse\study\NEWS WORD - COVERED.md`
+- 默认章节：`Chapter 22`
 
 ## 测试
 
@@ -76,7 +139,9 @@ node tests\js\test_extension_lib.js
 node --check extension\background.js
 node --check extension\content.js
 node --check extension\lookup-popover.js
+node --check extension\lookup-details.js
 node --check extension\options.js
+node --check extension\popup.js
 node --check extension\viewer.js
 ```
 
@@ -91,4 +156,5 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ## 第三方数据
 
 - 音标和释义数据来自 [ECDICT](https://github.com/skywind3000/ECDICT)，采用 MIT License。
+- Kaikki English 下载数据来自 [kaikki.org](https://kaikki.org/dictionary/English/)，由 Wiktextract 从 Wiktionary 结构化提取；下载器不再分发该数据，仅按用户操作从官方地址下载。
 - PDF 阅读器使用 [Mozilla PDF.js](https://github.com/mozilla/pdf.js) 6.1.200，采用 Apache-2.0 License，必要运行文件和许可证已随扩展固定打包。

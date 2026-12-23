@@ -1,0 +1,37 @@
+body { width: 332px; box-sizing: border-box; padding: 13px; }
+main {
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--rim);
+  border-radius: 21px;
+  backdrop-filter: blur(19px) saturate(130%);
+  box-shadow: 0 8px 22px #29295624;
+}
+header { display: flex; align-items: center; gap: 11px; }
+.mark { width: 39px; }
+h1, p { margin: 0; }
+h1 { font-size: 17px; line-height: 1.4; }
+header p { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
+fieldset { padding: 0; min-width: 0; margin: 21px 0 0; border: none; }
+legend { padding: 0; font-size: 13px; font-weight: 600; margin-bottom: 9px; }
+.mode-options { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 13px; background: var(--tint); }
+.mode-options label { cursor: pointer; position: relative; }
+.mode-options input { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; opacity: 0; }
+.mode-options span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.mode-options .icon { width: 17px; height: 17px; }
+.mode-options input:checked + span { color: var(--accent); background: var(--hover); box-shadow: 0 2px 6px #1f27421c; }
+.mode-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hint { margin: 10px 0 18px; font-size: 12.5px; color: var(--muted); }
+.scope { display: flex; align-items: baseline; gap: 14px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+.scope strong { flex: 1; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
+button { width: 100%; margin-top: 16px; background: var(--active); color: var(--accent); }

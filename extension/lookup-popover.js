@@ -6,6 +6,7 @@
       this.sendNative = sendNative;
       this.sequence = 0;
       this.anchor = null;
+      this.dismissOnScroll = false;
       this.host = document.createElement("div");
       this.host.id = "obsidian-vocabulary-lookup";
       this.host.dataset.ovcVersion = chrome.runtime.getManifest().version;
@@ -20,7 +21,7 @@
       this.card = document.createElement("section");
       this.card.className = "lookup-card";
       this.card.setAttribute("role", "dialog");
-      this.card.setAttribute("aria-label", "词汇释义或翻译");
+      this.card.setAttribute("aria-label", "词汇释义、翻译或语法分析");
       const stylesheet = document.createElement("link");
       stylesheet.rel = "stylesheet";
       stylesheet.href = chrome.runtime.getURL("lookup-popover.css");
@@ -32,13 +33,19 @@
 
     bindDismissal() {
       document.addEventListener("mousedown", (event) => {
-        if (this.host.style.display !== "none" && !this.host.contains(event.target)) this.close();
+        if (
+          this.host.style.display !== "none"
+          && ClipperUi.shouldDismissPopover(event, this.host, this.shadow.activeElement)
+        ) this.close();
       }, true);
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") this.close();
       }, true);
       window.addEventListener("scroll", (event) => {
-        if (!this.host.contains(event.target)) this.close();
+        if (
+          this.dismissOnScroll && this.isOpen()
+          && ClipperUi.shouldDismissPopover(event, this.host, this.shadow.activeElement)
+        ) this.close();
       }, true);
       window.addEventListener("resize", () => this.close());
     }
@@ -46,6 +53,7 @@
     async lookup(word, anchor) {
       const request = ++this.sequence;
       this.anchor = anchor;
+      this.dismissOnScroll = true;
       this.renderLoading(word);
       try {
         const response = await this.sendNative({ action: "lookup_definition", text: word });
@@ -63,25 +71,42 @@
     async translate(text, anchor) {
       const request = ++this.sequence;
       this.anchor = anchor;
-      this.renderLoading(text, "正在翻译…", "lookup-original");
+      this.dismissOnScroll = false;
+      const header = this.element("header", "lookup-header lookup-topbar");
+      header.append(this.element("strong", "lookup-title", "划词翻译"), this.closeButton());
+      const original = this.element("div", "lookup-original", text);
+      const translated = this.element("div", "lookup-loading", "正在翻译…");
+      this.card.replaceChildren(header, original, translated, this.grammarPanel(text, request));
+      this.card.scrollTop = 0;
+      this.open();
       try {
         const response = await this.sendNative({ action: "translate_selection", text });
         if (request !== this.sequence) return;
         if (!response || !response.ok) {
-          this.renderError(text, response && response.message);
-          return;
+          translated.className = "lookup-error";
+          translated.textContent = response?.message || "翻译失败";
+        } else {
+          const translation = response.translation;
+          original.textContent = translation.sourceText || text;
+          translated.className = "lookup-translation";
+          translated.textContent = translation.translatedText || "";
+          const source = ClipperUi.translationSourceLabel(translation);
+          translated.after(this.element("div", "lookup-source", `来源：${source}`));
         }
-        this.renderTranslation(response.translation);
       } catch (_error) {
-        if (request === this.sequence) this.renderError(text, "无法连接本地翻译服务");
+        if (request !== this.sequence) return;
+        translated.className = "lookup-error";
+        translated.textContent = "无法连接本地翻译服务";
       }
+      this.open();
     }
 
-    renderLoading(word, message = "正在查询释义…", className = "lookup-word") {
-      this.card.replaceChildren();
-      const title = this.element("strong", className, word);
-      const loading = this.element("div", "lookup-loading", message);
-      this.card.append(title, loading);
+    renderLoading(word) {
+      const header = this.element("header", "lookup-header");
+      header.append(this.element("strong", "lookup-word", word), this.closeButton());
+      const loading = this.element("div", "lookup-loading", "正在查询释义…");
+      this.card.replaceChildren(header, loading);
+      this.card.scrollTop = 0;
       this.open();
     }
 
@@ -105,34 +130,145 @@
       header.append(heading, this.closeButton());
       const groups = this.element("div", "lookup-groups");
       for (const group of definition.groups || []) groups.append(this.definitionGroup(group));
-      const chapter = await chrome.storage.local.get({ selectedChapter: 22 });
+      const cached = await chrome.storage.local.get({
+        selectedSection: "Chapter 22",
+        sections: ["Chapter 22"],
+      });
       if (request !== this.sequence) return;
       const status = this.element("div", "lookup-status");
       status.setAttribute("role", "status");
-      const actions = this.element("footer", "lookup-actions");
-      actions.append(
-        this.actionButton(`加入 Chapter ${chapter.selectedChapter}`, "chapter", definition.word, status),
-        this.actionButton("加入 NEWS", "news", definition.word, status),
+      const sectionPanel = this.sectionPanel(
+        definition.word,
+        status,
+        ClipperUi.normalizeSettings(cached),
       );
-      const source = this.element("div", "lookup-source", definition.source === "baidu" ? "来源：百度翻译" : "来源：ECDICT");
-      this.card.append(header, groups, source, status, actions);
+      const details = LookupDetails.render(definition);
+      const source = this.element(
+        "div", "lookup-source", `来源：${ClipperUi.dictionarySourceLabel(definition)}`,
+      );
+      this.card.append(header, groups, ...details, source, status, sectionPanel);
       this.open();
     }
 
-    renderTranslation(translation) {
-      this.card.replaceChildren();
-      const header = this.element("header", "lookup-header");
-      header.append(
-        this.element("div", "lookup-original", translation.sourceText || ""),
-        this.closeButton(),
+    sectionPanel(word, status, settings) {
+      const panel = this.element("div", "lookup-section-panel");
+      const select = document.createElement("select");
+      select.className = "lookup-section-select";
+      select.setAttribute("aria-label", "选择章节");
+      this.populateSectionSelect(select, settings.sections, settings.selectedSection);
+      select.addEventListener("change", async () => {
+        status.textContent = "正在切换章节…";
+        try {
+          const response = await this.sendNative({
+            action: "select_section",
+            sectionName: select.value,
+          });
+          status.textContent = response && response.message
+            ? response.message
+            : (response && response.ok ? `已选择 ${select.value}` : "切换章节失败");
+          if (response && response.ok) this.applySectionSettings(response, select);
+        } catch (_error) {
+          status.textContent = "无法连接本地服务";
+        }
+      });
+      const actions = this.element("footer", "lookup-actions");
+      actions.append(
+        this.actionButton("加入所选章节", () => ({
+          action: "add_entry", target: "section", sectionName: select.value, text: word,
+        }), status),
+        this.actionButton("添加到笔记末尾", () => ({
+          action: "add_entry", target: "append", text: word,
+        }), status),
       );
-      const translated = this.element(
-        "div", "lookup-translation", translation.translatedText || "",
-      );
-      const sourceName = translation.source === "youdao" ? "有道翻译" : "百度翻译";
-      const source = this.element("div", "lookup-source", `来源：${sourceName}`);
-      this.card.append(header, translated, source);
-      this.open();
+      const input = document.createElement("input");
+      input.className = "lookup-section-input";
+      input.maxLength = 80;
+      input.placeholder = "新章节名称";
+      input.setAttribute("aria-label", "新章节名称");
+      const create = this.actionButton("新建并加入", () => ({
+        action: "create_section_and_add_entry",
+        sectionName: input.value,
+        text: word,
+      }), status, (response) => {
+        input.value = "";
+        this.applySectionSettings(response, select);
+      });
+      const createRow = this.element("div", "lookup-create-row");
+      createRow.append(input, create);
+      panel.append(select, actions, createRow);
+      return panel;
+    }
+
+    populateSectionSelect(select, sections, selected) {
+      select.replaceChildren();
+      for (const name of sections || []) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        option.selected = name.toLocaleLowerCase() === String(selected).toLocaleLowerCase();
+        select.append(option);
+      }
+    }
+
+    applySectionSettings(response, select) {
+      const settings = ClipperUi.normalizeSettings(response);
+      this.populateSectionSelect(select, settings.sections, settings.selectedSection);
+      void chrome.storage.local.set(settings);
+    }
+
+    grammarPanel(text, request) {
+      const panel = this.element("section", "lookup-extra lookup-grammar");
+      const button = this.element("button", "lookup-action lookup-grammar-button", "AI 语法分析");
+      button.type = "button";
+      const status = this.element("div", "lookup-grammar-status");
+      status.setAttribute("role", "status");
+      panel.append(button, status);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        status.textContent = "正在逐句分析…";
+        this.open();
+        try {
+          const response = await this.sendNative({ action: "analyze_grammar", text });
+          if (request !== this.sequence) return;
+          if (!response?.ok) {
+            status.textContent = response?.message === "不支持的操作"
+              ? "请更新本地宿主并重新加载扩展后再分析"
+              : response?.message || "语法分析失败，请重试";
+          } else if (!response.sentences.length) {
+            status.textContent = "未识别到完整句子，请选中完整的英文句子";
+          } else {
+            const sentences = response.sentences.map((sentence, index) => this.grammarSentence(sentence, index));
+            button.remove();
+            status.textContent = `逐句语法分析 · ${sentences.length} 句`;
+            panel.append(...sentences);
+          }
+        } catch (_error) {
+          if (request === this.sequence) status.textContent = "语法分析失败，请重试";
+        } finally {
+          if (request === this.sequence) {
+            button.disabled = false;
+            this.open();
+          }
+        }
+      });
+      return panel;
+    }
+
+    grammarSentence(sentence, index) {
+      const section = this.element("section", "lookup-group");
+      const title = this.element("h3", "lookup-grammar-sentence");
+      title.append(this.element("span", "lookup-index", String(index + 1)), sentence.text);
+      const list = this.element("dl", "lookup-grammar-parts");
+      for (const part of sentence.parts) {
+        const component = this.element("dt");
+        component.append(this.element("strong", "", part.text), " ", this.element("span", "lookup-pos", part.role));
+        const form = this.element("dd", "", part.note ? `${part.form} · ${part.note}` : part.form);
+        list.append(component, form);
+      }
+      const core = this.element("p", "lookup-grammar-core");
+      core.append(this.element("span", "lookup-pos", "最简主干"), " ", this.element("strong", "", sentence.core));
+      section.append(title, list, core);
+      return section;
     }
 
     definitionGroup(group) {
@@ -148,7 +284,7 @@
       return section;
     }
 
-    actionButton(label, target, word, status) {
+    actionButton(label, payloadFactory, status, onSuccess) {
       const button = this.element("button", "lookup-action", label);
       button.type = "button";
       button.addEventListener("click", async () => {
@@ -156,8 +292,9 @@
         for (const item of buttons) item.disabled = true;
         status.textContent = "正在写入…";
         try {
-          const response = await this.sendNative({ action: "add_entry", target, text: word });
+          const response = await this.sendNative(payloadFactory());
           status.textContent = response && response.message ? response.message : "写入失败";
+          if (response && response.ok && onSuccess) onSuccess(response);
         } catch (_error) {
           status.textContent = "无法连接本地服务";
         } finally {
@@ -170,7 +307,7 @@
     closeButton() {
       const button = this.element("button", "lookup-close", "×");
       button.type = "button";
-      button.setAttribute("aria-label", "关闭释义");
+      button.setAttribute("aria-label", "关闭浮层");
       button.addEventListener("click", () => this.close());
       return button;
     }
@@ -205,6 +342,10 @@
       this.host.style.setProperty("display", "none", "important");
       this.card.replaceChildren();
       this.anchor = null;
+    }
+
+    isOpen() {
+      return this.host.style.display !== "none";
     }
   }
 

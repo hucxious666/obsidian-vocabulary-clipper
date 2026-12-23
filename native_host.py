@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 from clipper.config import ConfigStore
 from clipper.dpapi import DpapiProtector
+from clipper.dictionary_repository import DictionaryRepository
 from clipper.protocol import read_message, write_message
 from clipper.service import ClipperService
 
@@ -43,6 +45,30 @@ def create_service() -> ClipperService:
         app_root / "data" / "ecdict.sqlite3",
         data_root / "backups",
         file_picker=choose_markdown_file,
+        dictionary_repository=DictionaryRepository(
+            app_root / "data" / "dictionaries", app_root / "dictionary-catalog.json"
+        ),
+        dictionary_manager_launcher=lambda: open_dictionary_manager(app_root),
+    )
+
+
+def _manager_python() -> Path:
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    return pythonw if pythonw.is_file() else Path(sys.executable)
+
+
+def open_dictionary_manager(app_root: Path) -> None:
+    subprocess.Popen(
+        [
+            str(_manager_python()), "-m", "clipper.dictionary_manager_gui",
+            "--catalog", str(app_root / "dictionary-catalog.json"),
+            "--target", str(app_root / "data" / "dictionaries"),
+        ],
+        cwd=app_root,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS,
     )
 
 
