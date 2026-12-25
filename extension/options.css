@@ -151,9 +151,7 @@ section + section { border-top: 1px solid var(--line); padding-top: 24px; margin
 section > label:not(.check-row) { display: block; font-weight: 550; margin: 16px 0 6px; }
 input:not([type="checkbox"]), select { width: 100%; padding: 8px 13px; }
 input::placeholder { color: var(--muted); opacity: .85; }
-select { cursor: pointer; text-overflow: ellipsis; }
-option { color: CanvasText; background: Canvas; }
-input:not([type="checkbox"]):focus, select:focus { background-color: var(--hover); border-color: #9279e2; }
+input:not([type="checkbox"]):focus { background-color: var(--hover); border-color: #9279e2; }
 .path-row, .dictionary-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
 .dictionary-actions { grid-template-columns: minmax(0, 1fr) auto auto; margin: 14px 0 12px; }
 #refresh-dictionaries { width: 41px; padding: 0; }

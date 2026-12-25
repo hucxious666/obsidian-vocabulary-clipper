@@ -144,8 +144,7 @@
   color: var(--ink);
   font: inherit;
 }
-.lookup-section-select { width: 100%; cursor: pointer; text-overflow: ellipsis; }
-.lookup-section-select option { color: CanvasText; background: Canvas; }
+.lookup-section-select { width: 100%; }
 .lookup-section-input { flex: 1; width: 0; }
 .lookup-section-input::placeholder { color: var(--muted); }
 .lookup-actions, .lookup-create-row { gap: 8px; }
@@ -158,7 +157,7 @@
 }
 .lookup-action:hover:not(:disabled), .lookup-close:hover { border-color: #9075dfaa; filter: brightness(1.06); }
 .lookup-action:disabled { cursor: wait; opacity: .65; }
-:focus-visible { outline: 3px solid #9074ed80; outline-offset: 2px; }
+.lookup-card :focus-visible { outline: 3px solid #9074ed80; outline-offset: 2px; }
 .lookup-grammar { margin-top: 0; padding-block: 13px 17px; }
 .lookup-grammar-button {
   display: flex;
@@ -217,4 +216,93 @@
 @media (max-width: 360px) {
   .lookup-card { --gutter: 14px; }
   .lookup-action { padding-inline: 7px; }
+}
+
+/* 设置页和查词浮层共用下拉菜单，弹层由浏览器定位，避免被滚动容器裁切。 */
+select { cursor: pointer; text-overflow: ellipsis; }
+select:disabled { cursor: not-allowed; }
+select:enabled:hover { border-color: #907dd78c; }
+select option { color: CanvasText; background: Canvas; }
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select, select::picker(select) { appearance: base-select; }
+  select {
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    background-image: linear-gradient(150deg, var(--tint), transparent 42%);
+  }
+  select::picker-icon {
+    content: "";
+    flex: none;
+    width: 13px;
+    height: 8px;
+    background: var(--accent);
+    clip-path: polygon(0 18%, 12% 0, 50% 61%, 88% 0, 100% 18%, 50% 100%);
+  }
+  select:open::picker-icon { rotate: 180deg; }
+  select:open, select:focus-visible {
+    border-color: #9074ed;
+    outline: none;
+    box-shadow: 0 0 0 3px #9074ed26, inset 0 1px 1px #ffffff26;
+  }
+  select::picker(select) {
+    box-sizing: border-box;
+    width: anchor-size(width);
+    max-width: calc(100vw - 24px);
+    max-height: min(315px, 43dvh);
+    margin-block: 6px;
+    padding: 6px;
+    border-radius: 15px;
+    border: 1px solid light-dark(#ffffffea, #ffffff38);
+    background: light-dark(#f9f9ffdf, #202338eb);
+    backdrop-filter: blur(24px) saturate(145%);
+    color: var(--ink);
+    box-shadow: 0 0 0 1px #30256210, 0 12px 32px #19144224, 0 2px 6px #1914420d;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #8e84be6b transparent;
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    min-height: 38px;
+    border-radius: 9px;
+    color: var(--ink);
+    background: transparent;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  select option + option { margin-top: 2px; }
+  select option:disabled { color: var(--muted); opacity: .65; cursor: not-allowed; }
+  select option:enabled:hover { background: var(--tint); }
+  select option:enabled:checked {
+    color: var(--accent);
+    font-weight: 600;
+    background: light-dark(#7956e51f, #b79cff30);
+  }
+  select option:focus-visible { outline: 2px solid #9074ed99; outline-offset: -2px; }
+  select option::checkmark {
+    content: "";
+    order: 1;
+    flex: none;
+    margin-inline-start: auto;
+    width: 12px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon { transition: rotate .16s ease; }
+  }
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    select::picker(select) { background: Canvas; border-color: CanvasText; backdrop-filter: none; }
+  }
 }

@@ -39,7 +39,9 @@
         ) this.close();
       }, true);
       document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") this.close();
+        if (event.key !== "Escape" || !this.isOpen()) return;
+        if (CSS.supports("selector(select:open)") && this.card.querySelector("select:open")) return;
+        this.close();
       }, true);
       window.addEventListener("scroll", (event) => {
         if (
