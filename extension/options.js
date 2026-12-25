@@ -1,8 +1,4 @@
 const DEFAULTS = {
-  sectionFile: "D:\\obsidian\\repository\\Workhouse\\study\\词汇积累-蒙蔽版.md",
-  appendFile: "D:\\obsidian\\repository\\Workhouse\\study\\NEWS WORD - COVERED.md",
-  selectedSection: "Chapter 22",
-  sections: Array.from({ length: 22 }, (_, index) => `Chapter ${index + 1}`),
   credentialsConfigured: false,
   youdaoCredentialsConfigured: false,
   doubleClickLookupEnabled: true,
@@ -18,6 +14,7 @@ const DEFAULTS = {
 const NATIVE_PROTOCOL_VERSION = 4;
 const PROTOCOL_RELOAD_COOLDOWN_MS = 15_000;
 let canSuggestAi = true;
+let savedSectionFile = "";
 
 const elements = {
   sectionFile: document.querySelector("#section-file"),
@@ -82,7 +79,19 @@ async function recoverNativeProtocol(response) {
   return true;
 }
 
+function updateSectionControls() {
+  const file = elements.sectionFile.value.trim();
+  const loaded = file && file === elements.section.dataset.file;
+  document.querySelector("#section-settings").hidden = !loaded;
+  elements.section.disabled = !loaded;
+  const canCreate = loaded && file === savedSectionFile;
+  elements.newSection.disabled = !canCreate;
+  elements.newSection.placeholder = canCreate ? "例如：Match Review" : "保存设置后可新增章节";
+  document.querySelector("#create-section").disabled = !canCreate;
+}
+
 function populateSections(sections, selected) {
+  elements.section.dataset.file = elements.sectionFile.value.trim();
   elements.section.replaceChildren();
   for (const value of sections || []) {
     const option = document.createElement("option");
@@ -91,6 +100,7 @@ function populateSections(sections, selected) {
     option.selected = String(value).toLocaleLowerCase() === String(selected).toLocaleLowerCase();
     elements.section.append(option);
   }
+  updateSectionControls();
 }
 
 function populateDictionaries(dictionaries, selected) {
@@ -126,6 +136,7 @@ function applySettings(settings) {
   const raw = { ...DEFAULTS, ...(settings || {}) };
   const value = { ...raw, ...ClipperUi.normalizeSettings(raw) };
   elements.sectionFile.value = value.sectionFile;
+  savedSectionFile = value.sectionFile;
   elements.appendFile.value = value.appendFile;
   const warning = document.querySelector("#note-warning");
   warning.textContent = value.status === "created" ? "" : value.message || "";
@@ -194,9 +205,9 @@ async function save() {
   const traditional = elements.translationProvider.value === "traditional";
   const response = await callNative({
     action: "save_settings",
-    sectionFile: elements.sectionFile.value,
-    appendFile: elements.appendFile.value,
-    selectedSection: elements.section.value,
+    sectionFile: elements.sectionFile.value.trim(),
+    appendFile: elements.appendFile.value.trim(),
+    selectedSection: elements.section.disabled ? "" : elements.section.value,
     appId: traditional ? elements.appId.value : "",
     secretKey: traditional ? elements.secretKey.value : "",
     youdaoAppKey: traditional ? elements.youdaoAppKey.value : "",
@@ -249,7 +260,7 @@ async function testYoudaoTranslation() {
 }
 
 async function testConnection() {
-  showMessage("正在测试词典、当前翻译服务和文件访问…");
+  showMessage("正在测试词典、翻译服务和已配置的笔记…");
   const response = await callNative({ action: "test_connection" });
   showMessage((response && response.message) || "测试失败", !response || !response.ok);
 }
@@ -335,6 +346,7 @@ elements.aiApiKey.addEventListener("input", () => { resetAiModels(); suggestAiPr
 document.querySelectorAll("[data-browse]").forEach((button) => {
   button.addEventListener("click", () => browse(button.dataset.browse));
 });
+elements.sectionFile.addEventListener("input", updateSectionControls);
 document.querySelector("#save").addEventListener("click", save);
 document.querySelector("#create-section").addEventListener("click", createSection);
 document.querySelector("#test").addEventListener("click", testConnection);

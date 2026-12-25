@@ -25,26 +25,26 @@ async function sendNative(payload) {
   }
 }
 
-async function loadSettings() {
-  const response = await sendNative({ action: "get_settings" });
-  if (response && response.ok) {
-    const settings = ClipperUi.normalizeSettings(response);
-    await chrome.storage.local.set(settings);
-    return response;
+async function loadSettings(saved) {
+  const response = saved?.dictionaries ? saved : await sendNative({ action: "get_settings" });
+  if (!response?.ok && response?.status !== "invalid") {
+    return chrome.storage.local.get(["sectionFile", "appendFile", "selectedSection"]);
   }
-  const cached = await chrome.storage.local.get({
-    selectedSection: "Chapter 22",
-    sections: ["Chapter 22"],
-  });
-  return cached;
+  const settings = ClipperUi.normalizeSettings(response);
+  await chrome.storage.local.set(settings);
+  return settings;
 }
 
-async function syncMenus() {
-  const [settings, meaningStyle] = await Promise.all([loadSettings(), loadMeaningStyle()]);
+async function syncMenus(saved) {
+  const [settings, meaningStyle] = await Promise.all([loadSettings(saved), loadMeaningStyle()]);
   const titles = ClipperUi.menuTitles(settings, meaningStyle);
   await chrome.contextMenus.removeAll();
-  chrome.contextMenus.create({ id: MENU_SECTION, title: titles.section, contexts: ["selection"] });
-  chrome.contextMenus.create({ id: MENU_APPEND, title: titles.append, contexts: ["selection"] });
+  if (settings.sectionFile && settings.selectedSection) {
+    chrome.contextMenus.create({ id: MENU_SECTION, title: titles.section, contexts: ["selection"] });
+  }
+  if (settings.appendFile) {
+    chrome.contextMenus.create({ id: MENU_APPEND, title: titles.append, contexts: ["selection"] });
+  }
 }
 
 async function syncModeBadge() {
@@ -103,7 +103,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       "save_settings", "select_dictionary", "select_section",
       "create_section", "create_section_and_add_entry",
     ]);
-    if (response && response.ok && settingsActions.has(message.payload.action)) void syncMenus();
+    if (response?.ok && settingsActions.has(message.payload.action)) void syncMenus(response);
     if (["add_entry", "create_section_and_add_entry"].includes(message.payload.action)) {
       void showResult(response);
     }

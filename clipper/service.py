@@ -150,13 +150,19 @@ class ClipperService:
         youdao_secret_key = new_youdao_secret_key or (
             existing.youdao_secret_key if existing else ""
         )
+        # 未提交路径时保留原值，显式留空才取消对应的写入目标。
+        section_file = message.get("sectionFile", message.get("chapterFile", getattr(existing, "section_file", "")))
+        append_file = message.get("appendFile", message.get("newsFile", getattr(existing, "append_file", "")))
+        selected = message.get("selectedSection") or ""
+        if section_file and not selected:
+            if message.get("selectedChapter"):
+                selected = f"Chapter {int(message['selectedChapter'])}"
+            elif existing and existing.section_file == section_file:
+                selected = existing.selected_section
         config = AppConfig(
-            section_file=str(message.get("sectionFile") or message.get("chapterFile") or ""),
-            append_file=str(message.get("appendFile") or message.get("newsFile") or ""),
-            selected_section=str(
-                message.get("selectedSection")
-                or f"Chapter {int(message.get('selectedChapter') or 0)}"
-            ),
+            section_file=section_file,
+            append_file=append_file,
+            selected_section=selected,
             app_id=app_id,
             secret_key=secret_key,
             youdao_app_key=youdao_app_key,
@@ -199,20 +205,25 @@ class ClipperService:
         except SettingsValidationError:
             existing = None
         settings = self._ai_settings(message, existing)
-        config = AppConfig("", "", "Reading", "", "", **settings)
+        config = AppConfig("", "", "", "", "", **settings)
         models = self.ai_factory(config).list_models()
         return {"ok": True, "status": "ok", "models": models}
 
     def _test_connection(self) -> dict:
         config = self.config_store.load()
-        self.config_store.validate_path(config.section_file)
-        self.config_store.validate_path(config.append_file)
+        checks = ["词典"]
+        for path, label in ((config.section_file, "章节笔记"), (config.append_file, "末尾追加笔记")):
+            if path:
+                self.config_store.validate_path(path)
+                checks.append(label)
         self._require_dictionary(config.dictionary_id)
         if config.translation_provider == "ai":
             self.ai_factory(config).translate("Connection test.")
-            return {"ok": True, "status": "ok", "message": "词典、AI 翻译和文件配置可用"}
-        self.translator_factory(config.app_id, config.secret_key).translate("test")
-        return {"ok": True, "status": "ok", "message": "词典、百度翻译和文件配置可用"}
+            checks.append("AI 翻译")
+        else:
+            self.translator_factory(config.app_id, config.secret_key).translate("test")
+            checks.append("百度翻译")
+        return {"ok": True, "status": "ok", "message": "、".join(checks) + "可用"}
 
     def _test_youdao_translation(self, message: dict) -> dict:
         return preview_youdao(

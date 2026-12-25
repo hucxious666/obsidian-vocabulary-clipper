@@ -132,28 +132,34 @@
       header.append(heading, this.closeButton());
       const groups = this.element("div", "lookup-groups");
       for (const group of definition.groups || []) groups.append(this.definitionGroup(group));
-      const cached = await chrome.storage.local.get({
-        selectedSection: "Chapter 22",
-        sections: ["Chapter 22"],
-      });
+      const cached = await chrome.storage.local.get(["sectionFile", "appendFile", "selectedSection", "sections"]);
       if (request !== this.sequence) return;
-      const status = this.element("div", "lookup-status");
-      status.setAttribute("role", "status");
-      const sectionPanel = this.sectionPanel(
-        definition.word,
-        status,
-        ClipperUi.normalizeSettings(cached),
-      );
+      const settings = ClipperUi.normalizeSettings(cached);
       const details = LookupDetails.render(definition);
       const source = this.element(
         "div", "lookup-source", `来源：${ClipperUi.dictionarySourceLabel(definition)}`,
       );
-      this.card.append(header, groups, ...details, source, status, sectionPanel);
+      this.card.append(header, groups, ...details, source);
+      if (settings.sectionFile || settings.appendFile) {
+        const status = this.element("div", "lookup-status");
+        status.setAttribute("role", "status");
+        this.card.append(status, this.sectionPanel(definition.word, status, settings));
+      }
       this.open();
     }
 
     sectionPanel(word, status, settings) {
       const panel = this.element("div", "lookup-section-panel");
+      const actions = this.element("footer", "lookup-actions");
+      if (settings.appendFile) {
+        actions.append(this.actionButton("添加到笔记末尾", () => ({
+          action: "add_entry", target: "append", text: word,
+        }), status));
+      }
+      if (!settings.sectionFile) {
+        panel.append(actions);
+        return panel;
+      }
       const select = document.createElement("select");
       select.className = "lookup-section-select";
       select.setAttribute("aria-label", "选择章节");
@@ -173,15 +179,9 @@
           status.textContent = "无法连接本地服务";
         }
       });
-      const actions = this.element("footer", "lookup-actions");
-      actions.append(
-        this.actionButton("加入所选章节", () => ({
-          action: "add_entry", target: "section", sectionName: select.value, text: word,
-        }), status),
-        this.actionButton("添加到笔记末尾", () => ({
-          action: "add_entry", target: "append", text: word,
-        }), status),
-      );
+      actions.prepend(this.actionButton("加入所选章节", () => ({
+        action: "add_entry", target: "section", sectionName: select.value, text: word,
+      }), status));
       const input = document.createElement("input");
       input.className = "lookup-section-input";
       input.maxLength = 80;
@@ -215,7 +215,6 @@
     applySectionSettings(response, select) {
       const settings = ClipperUi.normalizeSettings(response);
       this.populateSectionSelect(select, settings.sections, settings.selectedSection);
-      void chrome.storage.local.set(settings);
     }
 
     grammarPanel(text, request) {

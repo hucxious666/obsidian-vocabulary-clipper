@@ -17,7 +17,7 @@ function applyState(settings) {
 async function load() {
   const settings = await chrome.storage.local.get({
     meaningStyle: "covered",
-    selectedSection: "Chapter 22",
+    selectedSection: "",
   });
   applyState(settings);
 }

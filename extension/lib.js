@@ -8,7 +8,7 @@
   function normalizeSettings(settings) {
     const value = settings || {};
     const selectedSection = value.selectedSection
-      || `Chapter ${Number(value.selectedChapter) || 22}`;
+      || (Number(value.selectedChapter) ? `Chapter ${Number(value.selectedChapter)}` : "");
     const sections = Array.isArray(value.sections)
       ? value.sections.map(String)
       : (value.chapters || []).map((chapter) => `Chapter ${chapter}`);
@@ -20,8 +20,8 @@
       }))
       : [];
     return {
-      sectionFile: value.sectionFile || value.chapterFile || "",
-      appendFile: value.appendFile || value.newsFile || "",
+      sectionFile: String(value.sectionFile ?? value.chapterFile ?? "").trim(),
+      appendFile: String(value.appendFile ?? value.newsFile ?? "").trim(),
       selectedSection,
       sections,
       activeDictionary: String(value.activeDictionary || value.dictionaryId || "ecdict"),

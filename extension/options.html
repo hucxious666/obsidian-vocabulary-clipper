@@ -72,7 +72,8 @@
           <h2 id="notes-title">笔记与章节</h2>
           <p id="note-warning" role="status" hidden></p>
           <section>
-            <h3>Markdown 文件</h3>
+            <h3>Markdown 文件（选填）</h3>
+            <p class="hint">只需设置想用的笔记。清空路径并保存，查词卡片和右键菜单就会隐藏对应的添加入口。</p>
             <label for="section-file">章节笔记</label>
             <div class="path-row">
               <input id="section-file" type="text" placeholder="选择包含章节的 Markdown 文件">
@@ -84,7 +85,7 @@
               <button data-browse="append" type="button"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>浏览</button>
             </div>
           </section>
-          <section>
+          <section id="section-settings" hidden>
             <h3>章节管理</h3>
             <label for="section-select">当前章节</label>
             <select id="section-select"><option disabled selected>请先选择章节笔记</option></select>
