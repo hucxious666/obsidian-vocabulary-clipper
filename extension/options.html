@@ -25,7 +25,10 @@
         <button type="button" aria-controls="general" aria-current="page">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>通用设置
         </button>
-        <button type="button" aria-controls="notes">
+        <button type="button" id="open-wordbook">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5q4-2 9 1 5-3 9-1v14q-4-2-9 1-5-3-9-1ZM12 6v14"/></svg>生词本
+        </button>
+        <button type="button" aria-controls="notes" data-full>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18M3 8h4m-4 8h4m5-8h5m-5 4h3"/></svg>笔记与章节
         </button>
         <button type="button" aria-controls="translation">
@@ -42,13 +45,17 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg>使用引导
       </button>
       <div class="privacy">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>凭据在本机加密保存
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span data-full>凭据在本机加密保存</span><span data-lite>密钥仅限当前会话</span>
       </div>
     </aside>
     <div class="workspace">
       <div class="pages">
         <article id="general" aria-labelledby="general-title">
-          <h2 id="general-title">通用设置</h2>
+          <div class="edition-row">
+            <h2 id="general-title">通用设置</h2>
+            <span id="edition">完整版</span>
+            <button type="button" id="switch-edition">切换到轻量版</button>
+          </div>
           <section>
             <div class="section-title"><h3>浏览体验</h3><span class="hint">更改立即生效</span></div>
             <div class="switches">
@@ -70,15 +77,35 @@
             </div>
             <p class="hint">选中后按 <kbd>Alt</kbd> + <kbd>Q</kbd> 可直接查询。读取本地 PDF 需开启「允许访问文件网址」。</p>
           </section>
+          <section aria-labelledby="card-title">
+            <div class="section-title"><h3 id="card-title">划词卡片</h3><span class="hint">网页和 PDF 共用 · 更改立即生效</span></div>
+            <div class="switches card-switches">
+              <label class="check-row"><span>加入生词本</span><input type="checkbox" role="switch" name="wordSaveEnabled" checked></label>
+              <label class="check-row" data-full><span>写入 Obsidian</span><input type="checkbox" role="switch" name="obsidianEnabled" checked></label>
+              <label class="check-row"><span>结合上下文解释</span><input type="checkbox" role="switch" name="contextEnabled" checked></label>
+              <label class="check-row"><span>AI 追问</span><input type="checkbox" role="switch" name="followUpEnabled" checked></label>
+              <label class="check-row"><span>AI 语法分析</span><input type="checkbox" role="switch" name="grammarEnabled" checked></label>
+              <label class="check-row"><span>句子收藏</span><input type="checkbox" role="switch" name="sentenceSaveEnabled" checked></label>
+              <label class="check-row"><span>发音与朗读</span><input type="checkbox" role="switch" name="speechEnabled" checked></label>
+              <label class="check-row" data-full><span>英文补充释义</span><input type="checkbox" role="switch" name="englishEnabled" checked></label>
+              <label class="check-row" data-full><span>词典例句</span><input type="checkbox" role="switch" name="examplesEnabled" checked></label>
+              <label class="check-row" data-full><span>学习标签与词频</span><input type="checkbox" role="switch" name="metadataEnabled" checked></label>
+            </div>
+            <p class="hint" data-full>关闭「写入 Obsidian」也会隐藏右键菜单和生词本中的写入入口，保留笔记设置。</p>
+          </section>
           <section>
             <div class="section-title"><h3>离线词典</h3><span id="dictionary-status" class="status">未安装</span></div>
             <div class="dictionary-actions">
               <select id="dictionary-select" aria-label="当前词典"><option disabled selected>选择已安装的词典</option></select>
               <button id="refresh-dictionaries" type="button" title="刷新词典状态" aria-label="刷新状态"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
-              <button id="manage-dictionaries" type="button">管理离线词典</button>
+              <button id="manage-dictionaries" type="button" data-full>管理离线词典</button>
+              <button id="import-dictionary" type="button" data-lite>导入词表</button>
+              <input type="file" id="dictionary-file" accept=".tsv,.txt" hidden>
             </div>
-            <p class="hint">离线查词无需 API Key。下载后刷新列表，切换词典立即生效。</p>
-            <p class="hint">推荐 ECDICT 英汉词典（约 63 MB）。Kaikki English 提供英文释义和例句。</p>
+            <p class="hint" data-full>离线查词无需 API Key。下载后刷新列表，切换词典立即生效。</p>
+            <p class="hint" data-full>推荐 ECDICT 英汉词典（约 63 MB）。Kaikki English 提供英文释义和例句。</p>
+            <p class="hint" data-lite>导入 UTF-8 的 TSV 或 TXT（最多 10 MB）。每行一个英文单词，用制表符分隔单词、释义和可选音标，不含表头。</p>
+            <p class="hint" data-lite>轻量版在浏览器本地查词。管理完整词典或写入 Obsidian 需安装本地服务，再切换到完整版。</p>
           </section>
         </article>
 
@@ -107,6 +134,7 @@
         </article>
         <article id="notes" aria-labelledby="notes-title" hidden>
           <h2 id="notes-title">笔记与章节</h2>
+          <p class="hint" id="notes-off" hidden>已关闭写入。可在「通用设置 → 划词卡片」重新开启「写入 Obsidian」。</p>
           <p id="note-warning" role="status" hidden></p>
           <section>
             <h3>Markdown 文件（选填）</h3>
@@ -143,7 +171,7 @@
               <select id="translation-provider">
                 <option value="off">关闭在线翻译</option>
                 <option value="ai">AI 翻译</option>
-                <option value="traditional">百度翻译（有道后备）</option>
+                <option value="traditional" data-full>百度翻译（有道后备）</option>
               </select>
             </div>
             <p class="hint" id="provider-hint">关闭后，查词只使用本地词典。需要翻译或语法分析时可选择 AI 翻译。</p>
@@ -175,7 +203,8 @@
             </div>
             <label for="ai-api-key">API Key</label>
             <input id="ai-api-key" type="password" autocomplete="off" placeholder="已配置时留空保持不变">
-            <p class="hint">密钥在本机加密保存。更换地址或协议时，需重新填写。</p>
+            <p class="hint" data-full>密钥在本机加密保存。更换地址或协议时，需重新填写。</p>
+            <p class="hint" data-lite>密钥只保留在当前浏览器会话。重启浏览器、重新加载或更新扩展后需重新填写。</p>
             <label for="ai-model-select">选择模型</label>
             <div class="path-row">
               <select id="ai-model-select" disabled><option value="">请先获取模型列表</option></select>
@@ -235,7 +264,7 @@
     <div class="guide-choices">
       <button type="button" data-start="dictionary">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
-        <span><strong>离线查词</strong><small>下载一本词典，无需密钥</small></span>
+        <span><strong>离线查词</strong><small data-full>下载一本词典，无需密钥</small><small data-lite>导入本地词表，无需密钥</small></span>
       </button>
       <button type="button" data-start="ai">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5ZM19 2v6m-3-3h6"/></svg>
@@ -249,7 +278,7 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8m-8 4h5"/></svg>
         <span><strong>阅读 PDF</strong><small>在文档中划词查阅</small></span>
       </button>
-      <button type="button" data-start="notes">
+      <button type="button" data-start="notes" data-full>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18M3 8h4m-4 8h4m5-8h5"/></svg>
         <span><strong>收集到 Obsidian</strong><small>选择笔记和章节，保存读到的生词</small></span>
       </button>
@@ -257,6 +286,7 @@
     <button id="skip-guide" type="button">跳过，直接进入设置</button>
   </dialog>
   <script src="lib.js"></script>
+  <script src="wordbook-db.js"></script>
   <script src="options-models.js"></script>
   <script src="options.js"></script>
 </body>

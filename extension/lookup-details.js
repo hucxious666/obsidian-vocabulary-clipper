@@ -54,12 +54,12 @@
     return section;
   }
 
-  function render(definition) {
+  function render(definition, feature = (node) => node) {
     return [
-      groupSection("英文释义", definition && definition.englishGroups),
-      exampleSection(definition && definition.examples),
-      metadataSection(definition && definition.metadata),
-    ].filter(Boolean);
+      [groupSection("英文释义", definition?.englishGroups), "englishEnabled"],
+      [exampleSection(definition?.examples), "examplesEnabled"],
+      [metadataSection(definition?.metadata), "metadataEnabled"],
+    ].filter(([node]) => node).map(([node, key]) => feature(node, key));
   }
 
   root.LookupDetails = { render };

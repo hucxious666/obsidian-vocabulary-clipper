@@ -14,7 +14,8 @@ let inReader = false;
 function applyState(settings) {
   const pack = ClipperUi.activePack(settings);
   const ai = settings.translationProvider === "ai";
-  const provider = ai ? [settings.aiService || "AI", settings.aiModel].filter(Boolean).join(" · ")
+  const provider = settings.needsSessionKey ? "请在设置中填写会话密钥"
+    : ai ? [settings.aiService || "AI", settings.aiModel].filter(Boolean).join(" · ")
     : settings.translationProvider === "traditional" ? "百度翻译" : "已关闭";
   document.querySelector("#pack").textContent = pack?.name || "未启用";
   document.querySelector("#provider").textContent = provider;
@@ -28,8 +29,9 @@ function applyState(settings) {
   for (const key of ["lookedUp", "translated", "added"]) {
     document.getElementById(key).textContent = counts[key] || 0;
   }
-  document.querySelector("#note-settings").hidden = !pack || !(settings.sectionFile || settings.appendFile);
-  document.querySelector("#chapter-row").hidden = !pack || !settings.sectionFile || !settings.selectedSection;
+  const notes = settings.obsidianEnabled && pack && (settings.sectionFile || settings.appendFile);
+  document.querySelector("#note-settings").hidden = !notes;
+  document.querySelector("#chapter-row").hidden = !notes || !settings.sectionFile || !settings.selectedSection;
   currentSection.textContent = settings.selectedSection || "";
   currentSection.title = currentSection.textContent;
   const style = ClipperUi.normalizeMeaningStyle(settings.meaningStyle);
@@ -48,9 +50,10 @@ function applyState(settings) {
 async function load() {
   const settings = await chrome.storage.local.get({
     meaningStyle: "covered", selectedSection: "", sectionFile: "", appendFile: "",
+    obsidianEnabled: ClipperUi.cardDefaults.obsidianEnabled,
     doubleClickLookupEnabled: true, autoOpenPdfEnabled: null, multilingualEnabled: false, triggerMode: "icon",
     translationProvider: "off", aiService: "", aiModel: "", activeDictionary: "", dictionaries: [],
-    dailyCounts: {}, pausedSites: [],
+    dailyCounts: {}, pausedSites: [], needsSessionKey: false,
   });
   applyState(settings);
 }

@@ -91,7 +91,7 @@
   }
 
   // 网页和 PDF 只在选区来源上有区别。所有触发方式共享一次调度和去重。
-  function bindReading(popover, { site, viewer = null }) {
+  function bindReading(popover, { site, viewer = null, sourceUrl = location.href }) {
     let prefs;
     let down = false;
     let point = { x: 0, y: 0 };
@@ -122,8 +122,22 @@
     }
 
     function contextFor(action, selection) {
-      if (action.mode !== "definition" || popover.translationProvider === "off") return null;
-      return wordContext(selection, action.text, viewer);
+      if (action.mode !== "definition") return null;
+      const { wordSaveEnabled, contextEnabled } = popover.features;
+      if (!wordSaveEnabled && (!contextEnabled || popover.translationProvider === "off")) return null;
+      const context = { sentence: wordContext(selection, action.text, viewer) };
+      if (!wordSaveEnabled) return context;
+      if (viewer) {
+        const start = selection.rangeCount ? selection.getRangeAt(0).startContainer : selection.startContainer;
+        context.page = Number(start?.parentElement?.closest("[data-page-number]")?.dataset.pageNumber);
+      }
+      // 不保留网址参数、账号信息或本机文件的目录。
+      const address = viewer ? sourceUrl : location.href;
+      if (ClipperUi.isSafePdfSource(address)) {
+        const url = new URL(address);
+        context.source = url.protocol === "file:" ? url.pathname.split("/").pop() : url.origin + url.pathname;
+      }
+      return context;
     }
 
     const dispatcher = ClipperUi.createSelectionDispatcher((action, selection, reason) => {

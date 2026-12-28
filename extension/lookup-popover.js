@@ -23,16 +23,25 @@
       this.multilingualEnabled = false;
       this.translationProvider = "off";
       this.dictionaryEnabled = true;
-      chrome.storage.local.get({ multilingualEnabled: false, translationProvider: "off", activeDictionary: "" }).then((settings) => {
+      this.features = { ...ClipperUi.cardDefaults };
+      chrome.storage.local.get({
+        ...ClipperUi.cardDefaults, multilingualEnabled: false, translationProvider: "off", activeDictionary: "",
+      }).then((settings) => {
         this.translationProvider = settings.translationProvider;
         this.dictionaryEnabled = settings.activeDictionary !== "none";
         this.multilingualEnabled = settings.multilingualEnabled;
+        for (const name of Object.keys(this.features)) this.features[name] = settings[name];
+        this.syncFeatures();
       });
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== "local") return;
         if (changes.activeDictionary) this.dictionaryEnabled = changes.activeDictionary.newValue !== "none";
         if (changes.translationProvider) this.translationProvider = changes.translationProvider.newValue || "off";
         if (changes.multilingualEnabled) this.multilingualEnabled = changes.multilingualEnabled.newValue === true;
+        if (changes.edition && changes.edition.oldValue) this.close();
+        const changed = Object.keys(this.features).filter((key) => changes[key]);
+        for (const key of changed) this.features[key] = changes[key].newValue ?? ClipperUi.cardDefaults[key];
+        if (changed.length) this.syncFeatures();
       });
       this.host = document.createElement("div");
       this.host.id = "obsidian-vocabulary-lookup";
@@ -60,6 +69,21 @@
 
     get multilingual() {
       return this.translationProvider === "ai" && this.multilingualEnabled;
+    }
+
+    // 只切换显示，不重新查询或重建已固定的词卡、分析结果和输入框。
+    feature(node, ...keys) {
+      node.dataset.requires = keys.join(" ");
+      node.classList.toggle("feature-off", keys.some((key) => !this.features[key]));
+      return node;
+    }
+
+    syncFeatures() {
+      if (!this.features.speechEnabled) this.stopSpeech();
+      for (const node of this.card.querySelectorAll("[data-requires]")) {
+        this.feature(node, ...node.dataset.requires.split(" "));
+      }
+      this.position();
     }
 
     supports(action) {
@@ -194,7 +218,7 @@
         if (response.translation) {
           return this.translate(word, anchor, response, context);
         }
-        await this.renderDefinition(response.definition, request, word, context);
+        await this.renderDefinition(response.definition, request, word, context, response.inWordbook);
       } catch (_error) {
         if (request === this.sequence) this.renderError(word, "无法连接本地服务，请重新运行安装脚本", context);
       }
@@ -256,7 +280,8 @@
         translated.append(this.tool("retry", "重新翻译", retry, true));
       }
       if (lookupResponse) {
-        this.card.append(reading.wordPanel(text, context));
+        this.card.append(this.wordSavePanel(text, lookupResponse.translation.translatedText, "", context, lookupResponse.inWordbook),
+          reading.wordPanel(text, context?.sentence));
       } else if (multilingual) {
         const english = (!language || language === "en") && ClipperUi.classifySelection(text)?.mode === "translation";
         this.card.append(reading.selectionPanel(text, english));
@@ -285,7 +310,58 @@
       this.open();
     }
 
-    async renderDefinition(definition, request, word, context) {
+    wordSavePanel(word, meaning, phonetic, context, saved) {
+      const panel = this.feature(this.element("div", "lookup-word-save"), "wordSaveEnabled");
+      const choice = (label, title) => {
+        const wrap = this.element("label");
+        const box = this.element("input");
+        box.type = "checkbox";
+        wrap.title = title;
+        wrap.append(box, label);
+        panel.append(wrap);
+        return box;
+      };
+      const sentence = context?.sentence && choice("附原句", context.sentence.text);
+      const source = (context?.source || context?.page) && choice(
+        context.page ? "PDF 第 " + context.page + " 页" : "附来源", context.source || "保留 PDF 页码",
+      );
+      const showSaved = () => {
+        const open = this.tool("save", "已收藏 · 打开生词本", () => {
+          void chrome.runtime.sendMessage({ kind: "open_wordbook" });
+        }, true);
+        open.setAttribute("aria-pressed", "true");
+        panel.replaceChildren(open);
+      };
+      if (saved) {
+        showSaved();
+        return panel;
+      }
+      panel.prepend(this.tool("save", "加入生词本", async (button) => {
+        button.disabled = true;
+        try {
+          const result = await chrome.runtime.sendMessage({
+            kind: "save_word",
+            card: {
+              word, meaning, phonetic,
+              ...(sentence?.checked && { sentence: context.sentence.text }),
+              ...(source?.checked && { source: context.source, page: context.page }),
+            },
+          });
+          if (!result?.ok) throw new Error();
+          if (panel.isConnected) {
+            showSaved();
+            this.notice(result.added ? "已加入生词本" : "生词本中已有此词");
+          }
+        } catch {
+          if (panel.isConnected) this.notice("收藏失败，请检查浏览器存储空间");
+        } finally {
+          button.disabled = false;
+        }
+      }, true));
+      return panel;
+    }
+
+    async renderDefinition(definition, request, word, context, saved) {
       this.card.replaceChildren();
       const header = this.element("header", "lookup-header");
       const heading = this.element("div", "lookup-heading");
@@ -294,29 +370,28 @@
         this.element("span", "lookup-phonetic", definition.phonetic ? `/${definition.phonetic}/` : ""),
       );
       const tools = this.headerTools(definition.word);
-      tools.prepend(this.tool("copy", "复制释义", (button) => {
-        const meaning = definition.groups.map((group) =>
-          [group.partOfSpeech, group.definitions.join("；")].filter(Boolean).join(" ")
-        ).join("\n");
-        void this.copyText(meaning, button);
-      }));
+      const meaning = definition.groups.map((group) =>
+        [group.partOfSpeech, group.definitions.join("；")].filter(Boolean).join(" ")
+      ).join("\n");
+      tools.prepend(this.tool("copy", "复制释义", (button) => this.copyText(meaning, button)));
       header.append(heading, tools);
       const groups = this.element("div", "lookup-groups");
       for (const group of definition.groups || []) groups.append(this.definitionGroup(group));
       const cached = await chrome.storage.local.get(["sectionFile", "appendFile", "selectedSection", "sections"]);
       if (request !== this.sequence) return;
       const settings = ClipperUi.normalizeSettings(cached);
-      const details = LookupDetails.render(definition);
+      const details = LookupDetails.render(definition, (node, key) => this.feature(node, key));
       const source = this.element(
         "div", "lookup-source", `来源：${ClipperUi.dictionarySourceLabel(definition)}`,
       );
-      this.card.append(header, groups);
-      if (this.translationProvider !== "off") this.card.append(new ReadingTools(this).wordPanel(word, context));
+      this.card.append(header, this.wordSavePanel(word, meaning, definition.phonetic, context, saved), groups);
+      if (this.translationProvider !== "off") this.card.append(new ReadingTools(this).wordPanel(word, context?.sentence));
       this.card.append(...details, source);
       if (settings.sectionFile || settings.appendFile) {
         const status = this.element("div", "lookup-status");
         status.setAttribute("role", "status");
-        this.card.append(status, this.sectionPanel(definition.word, status, settings));
+        this.card.append(this.feature(status, "obsidianEnabled"),
+          this.feature(this.sectionPanel(definition.word, status, settings), "obsidianEnabled"));
       }
       this.open();
     }
@@ -444,7 +519,7 @@
 
     headerTools(word) {
       const tools = this.element("div", "lookup-tools");
-      if (word) tools.append(this.tool("speak", "单词发音", (button) => this.speak(word, "en", button)));
+      if (word) tools.append(this.feature(this.tool("speak", "单词发音", (button) => this.speak(word, "en", button)), "speechEnabled"));
       tools.append(this.tool("pin", "固定浮层", () => this.setPinned(!this.pinned)), this.closeButton());
       return tools;
     }
@@ -522,7 +597,7 @@
       const tools = this.element("div", "lookup-tools lookup-translation-tools");
       tools.append(
         this.tool("copy", "复制译文", (button) => this.copyText(translatedText, button), true),
-        this.tool("speak", "朗读原文", (button) => this.speak(sourceText, sourceLanguage || "en", button), true),
+        this.feature(this.tool("speak", "朗读原文", (button) => this.speak(sourceText, sourceLanguage || "en", button), true), "speechEnabled"),
         this.tool("retry", "重新翻译", retry, true),
       );
       if (ClipperUi.classifySelection(sourceText, true)?.mode === "translation") {
@@ -553,7 +628,7 @@
           update(savedSentences.some((item) => item.sourceText === sourceText));
           favorite.disabled = false;
         });
-        tools.append(favorite);
+        tools.append(this.feature(favorite, "sentenceSaveEnabled"));
       }
       return tools;
     }
@@ -576,7 +651,7 @@
     open() {
       this.host.style.setProperty("display", "block", "important");
       this.updatePin();
-      if (!this.isOffer()) window.speechSynthesis?.getVoices();
+      if (!this.isOffer() && this.features.speechEnabled) window.speechSynthesis?.getVoices();
       requestAnimationFrame(() => this.position());
     }
 

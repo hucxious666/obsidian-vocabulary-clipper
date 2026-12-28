@@ -105,7 +105,7 @@ async function bootstrap() {
   globalThis.pdfjsLib = pdfjsLib;
   viewerLibrary = await import("./vendor/pdfjs/web/pdf_viewer.js");
   const site = ClipperUi.isSafePdfSource(sourceUrl) ? new URL(sourceUrl).hostname : "";
-  bindReading(popover, { site, viewer: elements.viewer });
+  bindReading(popover, { site, viewer: elements.viewer, sourceUrl });
   await loadPdf();
 }
 

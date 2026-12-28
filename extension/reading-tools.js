@@ -34,7 +34,7 @@
     }
 
     reveal(node) {
-      if (!node.isConnected || node.closest("[hidden]")) return;
+      if (!node.isConnected || node.closest("[hidden], .feature-off")) return;
       this.popover.position();
       const card = this.popover.card;
       const bounds = card.getBoundingClientRect();
@@ -72,10 +72,11 @@
 
     question(label, target, material, range, previous) {
       const key = range + ":" + (material.start ?? "");
-      return button(label, () => {
+      const required = ClipperUi.followUpFeatures(material.scope);
+      const ask = button(label, () => {
         let composer = this.questions.get(key);
         if (!composer) {
-          composer = this.composer(material, range, previous);
+          composer = this.popover.feature(this.composer(material, range, previous), ...required);
           this.questions.set(key, composer);
           composer.hidden = true;
           target.append(composer);
@@ -89,6 +90,7 @@
         input.focus({ preventScroll: true });
         this.reveal(input.nextElementSibling);
       });
+      return this.popover.feature(ask, ...required);
     }
 
     composer(material, range, previous) {
@@ -152,11 +154,11 @@
           });
         }, "lookup-action reading-primary");
         explain.title = "将单词和上方原句发送给 AI";
-        panel.append(original);
-        row.append(explain);
+        panel.append(this.popover.feature(original, "contextEnabled"));
+        row.append(this.popover.feature(explain, "contextEnabled"));
       }
       row.append(this.question("追问单词", target, { scope: "word", text: word }, "单词「" + word + "」"));
-      panel.append(row, result, target);
+      panel.append(row, this.popover.feature(result, "contextEnabled"), target);
       return panel;
     }
 
@@ -174,15 +176,16 @@
               return;
             }
             const views = sentences.map((sentence, index) => this.sentence(sentence, index));
-            analyze.replaceWith(this.element("strong", "reading-title", "逐句分析 · " + views.length + " 句"));
+            const title = this.element("strong", "reading-title", "逐句分析 · " + views.length + " 句");
+            analyze.replaceWith(this.popover.feature(title, "grammarEnabled"));
             panel.append(...views);
             this.reveal(views[0]);
           });
         }, "lookup-action reading-primary");
-        row.append(analyze);
+        row.append(this.popover.feature(analyze, "grammarEnabled"));
       }
       row.append(this.question("追问选区", target, { scope: "selection", text }, "所选原文"));
-      panel.append(row, target, status);
+      panel.append(row, target, this.popover.feature(status, "grammarEnabled"));
       return panel;
     }
 
@@ -206,7 +209,7 @@
       row.append(this.element("span", "lookup-index", number), toggle,
         this.question("追问本句", target, { scope: "sentence", text: sentence.text }, number + "原文"));
       section.append(row, view, core, target);
-      return section;
+      return this.popover.feature(section, "grammarEnabled");
     }
 
     layer(source, parts, sentence, base, number, target) {
@@ -262,7 +265,7 @@
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             select();
-            detail.querySelector("button").focus();
+            detail.querySelector("button:not(.feature-off)")?.focus();
           }
         };
         line.append(fragment);

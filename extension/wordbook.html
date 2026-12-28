@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>生词本 · 词汇采集器</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="lookup-popover.css">
+  <link rel="stylesheet" href="wordbook.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img class="mark" src="icon.png" alt="">
+      <h1>生词本</h1>
+      <button id="export" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出
+      </button>
+      <button id="new-word" class="primary">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加单词
+      </button>
+    </header>
+    <nav aria-label="学习内容">
+      <button aria-controls="library" aria-current="page">我的单词 <span id="total">0</span></button>
+      <button aria-controls="review">到期复习 <span id="due">0</span></button>
+      <button aria-controls="history">查词记录</button>
+    </nav>
+    <p id="status" role="status" hidden></p>
+    <section id="library">
+      <div class="toolbar" id="filters" hidden>
+        <input type="search" id="search" placeholder="搜索单词、释义或原句" aria-label="搜索生词">
+        <select id="order" aria-label="生词排序">
+          <option value="added">最近收藏</option>
+          <option value="due">最早到期</option>
+          <option value="lookups">查询最多</option>
+          <option value="name">字母顺序</option>
+        </select>
+      </div>
+      <div class="empty" id="welcome" hidden>
+        <svg viewBox="0 0 196 134" width="180" aria-hidden="true">
+          <rect x="34" y="24" width="119" height="86" rx="12" fill="#aa9cf0" transform="rotate(-13 94 67)"/>
+          <rect x="47" y="24" width="119" height="86" rx="12" fill="#d7dfff" transform="rotate(9 106 67)"/>
+          <rect x="39" y="27" width="119" height="86" rx="12" fill="#fefeff" stroke="#dbd9f4"/>
+          <path fill="#6b50d2" d="M118 27h19v33l-9.5-7-9.5 7z"/>
+          <text x="56" y="73" font-size="34" font-weight="600" font-family="Georgia,serif" fill="#4d459c">Aa</text>
+          <path d="M58 87h79M58 96h52" stroke="#c6c9e9" stroke-width="4" stroke-linecap="round"/>
+        </svg>
+        <h2>把想记住的词留在这里</h2>
+        <p>在网页或 PDF 里查词，点击「加入生词本」。<br>也可以直接添加单词和释义。</p>
+      </div>
+      <div id="words"></div>
+      <button id="more" hidden>显示更多</button>
+    </section>
+    <section id="review" hidden>
+      <div id="flashcard"></div>
+    </section>
+    <section id="history" hidden>
+      <div class="history-controls">
+        <label class="check-row"><input id="record" type="checkbox" role="switch">记录查词</label>
+        <button id="clear" disabled>清空记录</button>
+      </div>
+      <p class="hint">开启后只记录单词、次数和最后查询时间。清空记录不影响收藏和复习进度。</p>
+      <div id="queries"></div>
+      <button id="more-history" hidden>显示更多</button>
+    </section>
+  </main>
+  <dialog id="editor" aria-labelledby="add-title">
+    <form id="add-form">
+      <h2 id="add-title">添加单词</h2>
+      <label>英文单词<input id="word" required maxlength="120" autocomplete="off" autofocus></label>
+      <label>释义<textarea id="meaning" required rows="3" maxlength="4000"></textarea></label>
+      <label>原句（选填）<textarea id="sentence" rows="2" maxlength="500"></textarea></label>
+      <p class="hint" role="alert"></p>
+      <footer><button type="button" data-cancel>取消</button><button class="primary">加入生词本</button></footer>
+    </form>
+  </dialog>
+  <dialog id="exporter" aria-labelledby="export-title">
+    <form id="export-form">
+      <h2 id="export-title">导出全部单词</h2>
+      <label>文件格式<select id="format">
+        <option value="md">Markdown 笔记</option>
+        <option value="csv">CSV 表格</option>
+        <option value="anki">Anki 制表符文本</option>
+      </select></label>
+      <p class="hint">包含已收藏的释义、原句和来源，不含查词记录。</p>
+      <footer><button type="button" data-cancel>取消</button><button class="primary">下载文件</button></footer>
+    </form>
+  </dialog>
+  <script src="lib.js"></script>
+  <script src="wordbook-db.js"></script>
+  <script src="wordbook.js"></script>
+</body>
+</html>

@@ -14,6 +14,48 @@ function Write-Utf8NoBom {
     [System.IO.File]::WriteAllText($Path, $Value, $encoding)
 }
 
+function Find-Python {
+    # Reuse the host runtime on upgrade, even when it is no longer on PATH.
+    $candidates = @()
+    $previous = Join-Path $appDirectory 'python-path.txt'
+    if (Test-Path -LiteralPath $previous -PathType Leaf) {
+        $candidates += ([IO.File]::ReadAllText($previous)).Trim()
+    }
+    $candidates += @(Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -notlike '*\Microsoft\WindowsApps\python.exe' } |
+        Select-Object -ExpandProperty Source)
+    $candidates += Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
+    foreach ($root in 'HKCU:\Software\Python\PythonCore', 'HKLM:\Software\Python\PythonCore') {
+        foreach ($version in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            $install = Get-Item -LiteralPath (Join-Path $version.PSPath 'InstallPath') -ErrorAction SilentlyContinue
+            if ($install) { $candidates += $install.GetValue('ExecutablePath') }
+        }
+    }
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        if (!$candidate -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        try {
+            $ok = & $candidate -I -B -c "import sys,sqlite3,ssl; print(int(sys.version_info >= (3, 11)))" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $ok -eq '1') { return $candidate }
+        } catch { continue }
+    }
+}
+
+function Resolve-Python {
+    $runtime = Find-Python
+    if ($runtime) { return $runtime }
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (!$winget) {
+        throw 'Install or update App Installer from Microsoft Store, then run setup again. Lite mode needs only the extension folder.'
+    }
+    $answer = Read-Host 'Full mode needs Python 3.11+. Install Python 3.13 for this user with WinGet now? [y/N]'
+    if ($answer -notin 'y', 'yes') { return $null }
+    & $winget.Source install --exact --id Python.Python.3.13 --source winget --scope user | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Python installation failed (WinGet exit $LASTEXITCODE). Please retry setup." }
+    $runtime = Find-Python
+    if (!$runtime) { throw 'Python was not found after installation. Reopen PowerShell and retry setup.' }
+    return $runtime
+}
+
 function Copy-ApplicationFiles {
     param([string]$SourceRoot, [string]$AppDirectory, [string]$PythonPath)
 
@@ -62,9 +104,11 @@ function Open-DictionaryManager {
 $sourceRoot = $PSScriptRoot
 $installRoot = Join-Path $env:LOCALAPPDATA 'ObsidianVocabularyClipper'
 $appDirectory = Join-Path $installRoot 'app'
-$pythonPath = (Get-Command python -ErrorAction Stop).Source
-$versionOk = & $pythonPath -c "import sys; print(int(sys.version_info >= (3, 11)))"
-if ($versionOk -ne '1') { throw 'Python 3.11 or newer is required' }
+$pythonPath = Resolve-Python
+if (!$pythonPath) {
+    Write-Host 'Setup cancelled. For Lite mode, load the extension folder directly in Chrome.'
+    return
+}
 
 Copy-ApplicationFiles -SourceRoot $sourceRoot -AppDirectory $appDirectory -PythonPath $pythonPath
 Register-NativeHost -AppDirectory $appDirectory
@@ -77,7 +121,7 @@ Write-Host "Extension directory: $extensionPath"
 Write-Host "Extension ID: $EXTENSION_ID"
 Write-Host 'Dictionaries are downloaded on demand and are never copied from the Git repository.'
 Write-Host 'Open chrome://extensions, enable Developer mode, click Load unpacked, and select the extension directory above.'
-Write-Host 'Open extension options to set up an offline dictionary, AI translation, or both.'
+Write-Host 'Already using Lite mode? Keep the extension loaded and switch to Full mode in General settings.'
 
 if (-not $NoOpenChrome) {
     $chromeCandidates = @(

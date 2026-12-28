@@ -199,6 +199,27 @@
     return normalizeLookupText(text.slice(start, end));
   }
 
+  // 划词卡片的开关独立于词典、翻译提供商和笔记路径，旧安装默认全部显示。
+  const cardDefaults = Object.freeze({
+    wordSaveEnabled: true,
+    obsidianEnabled: true,
+    contextEnabled: true,
+    followUpEnabled: true,
+    grammarEnabled: true,
+    sentenceSaveEnabled: true,
+    speechEnabled: true,
+    englishEnabled: true,
+    examplesEnabled: true,
+    metadataEnabled: true,
+  });
+
+  function followUpFeatures(scope) {
+    const required = ["followUpEnabled"];
+    if (scope === "context") required.push("contextEnabled");
+    if (scope === "sentence" || scope === "part") required.push("grammarEnabled");
+    return required;
+  }
+
   const triggerModes = {
     icon: ["点击图标", "选中文字后显示图标，点击才查询。复制文字不会触发翻译。"],
     auto: ["自动查询", "选中后直接查询，在线翻译可能产生费用。"],
@@ -309,6 +330,8 @@
         request.resolve(response);
       });
       port.onDisconnect.addListener(() => {
+        // 轻量版首次探测未安装的宿主时，断开原因由调用方处理。
+        void globalThis.chrome?.runtime?.lastError;
         port = null;
         for (const request of pending.values()) request.reject(new Error("本地服务连接已断开"));
         pending.clear();
@@ -336,6 +359,8 @@
     aiPresets,
     findAiPreset,
     activePack,
+    cardDefaults,
+    followUpFeatures,
     triggerModes,
     pdfMode,
     populateReadingModes,

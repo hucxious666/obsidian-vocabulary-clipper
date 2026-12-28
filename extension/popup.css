@@ -8,12 +8,13 @@ main {
   backdrop-filter: blur(19px) saturate(130%);
   box-shadow: 0 8px 22px #29295624;
 }
-header { display: flex; align-items: center; gap: 11px; }
+header { display: flex; align-items: center; gap: 9px; }
 .mark { width: 39px; }
 h1, p { margin: 0; }
 h1 { font-size: 17px; line-height: 1.4; }
+header a { margin-left: auto; text-decoration: none; font-weight: 600; color: var(--accent); }
+header a:hover { text-decoration: underline; }
 #open-options {
-  margin-left: auto;
   padding: 0 11px;
   min-height: 32px;
   font-size: 13px;

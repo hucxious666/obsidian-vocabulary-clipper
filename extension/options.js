@@ -15,12 +15,15 @@ const NATIVE_PROTOCOL_VERSION = 4;
 const PROTOCOL_RELOAD_COOLDOWN_MS = 15_000;
 let savedAi = DEFAULTS;
 let savedSectionFile = "";
+let edition;
 
 const elements = {
   sectionFile: document.querySelector("#section-file"),
   appendFile: document.querySelector("#append-file"),
   section: document.querySelector("#section-select"),
   newSection: document.querySelector("#new-section"),
+  obsidianEnabled: document.querySelector('[name="obsidianEnabled"]'),
+  sentenceSaveEnabled: document.querySelector('[name="sentenceSaveEnabled"]'),
   appId: document.querySelector("#app-id"),
   secretKey: document.querySelector("#secret-key"),
   credentialStatus: document.querySelector("#credential-status"),
@@ -45,8 +48,32 @@ const elements = {
   aiCredentialStatus: document.querySelector("#ai-credential-status"),
 };
 
+const cardSwitches = document.querySelectorAll(".card-switches input");
+
+function applyCardSwitch(input, enabled) {
+  input.checked = enabled;
+  if (input === elements.obsidianEnabled) updateSectionControls();
+  if (input === elements.sentenceSaveEnabled && !sentences.length) renderFavorites(sentences);
+}
+
+for (const input of cardSwitches) {
+  input.addEventListener("change", async () => {
+    const enabled = input.checked;
+    input.disabled = true;
+    try {
+      await chrome.storage.local.set({ [input.name]: enabled });
+      showMessage("");
+    } catch {
+      applyCardSwitch(input, !enabled);
+      showMessage("未能保存划词卡片设置，请重试。", true);
+    } finally {
+      input.disabled = false;
+    }
+  });
+}
+
 function callNative(payload) {
-  return chrome.runtime.sendMessage({ kind: "native", payload });
+  return chrome.runtime.sendMessage({ kind: "native", payload, edition });
 }
 
 function showMessage(text, error = false) {
@@ -70,6 +97,20 @@ for (const button of categories) {
 }
 
 const guide = document.querySelector("#guide");
+document.querySelector("#open-wordbook").onclick = () => window.open("wordbook.html", "_blank", "noopener");
+const switchEdition = document.querySelector("#switch-edition");
+switchEdition.onclick = async () => {
+  const next = edition === "lite" ? "full" : "lite";
+  if (!confirm("切换后将重新加载设置，未保存的输入会丢失。两版共用生词本，翻译配置和密钥各自独立。继续吗？")) return;
+  switchEdition.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ kind: "switch_edition", edition: next });
+    if (!response?.ok) return showMessage(response?.message || "切换失败", true);
+    location.reload();
+  } catch {
+    showMessage("无法切换，请重新打开扩展设置。", true);
+  } finally { switchEdition.disabled = false; }
+};
 document.querySelector("#open-guide").addEventListener("click", () => guide.showModal());
 document.querySelector("#skip-guide").addEventListener("click", () => guide.close());
 guide.addEventListener("close", () => {
@@ -89,8 +130,8 @@ for (const button of guide.querySelectorAll("[data-start]")) {
       elements.aiPreset.focus();
       showMessage("选择服务商，填写密钥并选择模型，保存后生效。");
     } else if (start === "dictionary") {
-      document.querySelector("#manage-dictionaries").focus();
-      showMessage("打开词典管理器下载词典，完成后刷新并选择。");
+      document.querySelector(edition === "lite" ? "#import-dictionary" : "#manage-dictionaries").focus();
+      showMessage(edition === "lite" ? "导入本地词表后即可查词。" : "打开词典管理器下载词典，完成后刷新并选择。");
     } else if (start === "pdf") {
       elements.autoOpenPdf.focus();
       showMessage("选择打开方式后，重新打开 PDF 即可。");
@@ -102,6 +143,7 @@ for (const button of guide.querySelectorAll("[data-start]")) {
 }
 
 async function recoverNativeProtocol(response) {
+  if (response?.edition === "lite") return false;
   if (!ClipperUi.nativeProtocolMismatch(response, NATIVE_PROTOCOL_VERSION)) return false;
   const state = await chrome.storage.local.get({ nativeProtocolReloadAt: 0 });
   const now = Date.now();
@@ -120,9 +162,12 @@ function updateSectionControls() {
   const loaded = file && file === elements.section.dataset.file;
   document.querySelector("#section-settings").hidden = !loaded;
   elements.section.disabled = !loaded;
-  const canCreate = loaded && file === savedSectionFile;
+  const canWrite = elements.obsidianEnabled.checked;
+  document.querySelector("#notes-off").hidden = canWrite;
+  const canCreate = canWrite && loaded && file === savedSectionFile;
   elements.newSection.disabled = !canCreate;
-  elements.newSection.placeholder = canCreate ? "例如：Match Review" : "保存设置后可新增章节";
+  elements.newSection.placeholder = !canWrite ? "已关闭写入 Obsidian"
+    : canCreate ? "例如：Match Review" : "保存设置后可新增章节";
   document.querySelector("#create-section").disabled = !canCreate;
 }
 
@@ -182,7 +227,7 @@ function updatePresetFields() {
   address.textContent = custom ? "" : elements.aiEndpoint.value;
   const configured = savedAi.aiCredentialsConfigured
     && savedAi.aiProtocol === elements.aiProtocol.value && savedAi.aiEndpoint === elements.aiEndpoint.value;
-  elements.aiCredentialStatus.textContent = configured ? "已安全配置" : "未配置";
+  elements.aiCredentialStatus.textContent = configured ? (edition === "lite" ? "本次会话已配置" : "已安全配置") : "未配置";
   elements.aiCredentialStatus.classList.toggle("ready", configured);
   elements.aiApiKey.placeholder = configured ? "已配置时留空保持不变" : "填写该服务商的 API Key";
   updateAiEndpointHint();
@@ -237,6 +282,7 @@ async function load() {
   const [response, preferences] = await Promise.all([
     callNative({ action: "get_settings" }),
     chrome.storage.local.get({
+      ...ClipperUi.cardDefaults,
       doubleClickLookupEnabled: true,
       autoOpenPdfEnabled: null,
       triggerMode: "icon",
@@ -244,9 +290,18 @@ async function load() {
       savedSentences: [],
       multilingualEnabled: false,
       guideDismissed: false,
+    }).then((settings) => {
+      // 卡片开关不等本地服务启动，避免迟到的初始值覆盖刚切换的状态。
+      for (const input of cardSwitches) applyCardSwitch(input, settings[input.name]);
+      return settings;
     }),
   ]);
   if (await recoverNativeProtocol(response)) return;
+  edition = response?.edition || "full";
+  document.documentElement.dataset.edition = edition;
+  document.querySelector("#edition").textContent = edition === "lite" ? "轻量版" : "完整版";
+  switchEdition.textContent = edition === "lite" ? "切换到完整版" : "切换到轻量版";
+  elements.translationProvider.querySelector("[data-full]").disabled = edition === "lite";
   await chrome.storage.local.remove("nativeProtocolReloadAt");
   applySettings(response && response.ok ? response : DEFAULTS);
   elements.doubleClickLookup.checked = preferences.doubleClickLookupEnabled;
@@ -257,6 +312,9 @@ async function load() {
   elements.multilingual.checked = preferences.multilingualEnabled;
   if (!response?.ok) return showMessage(response?.message || "无法连接本地服务，请检查安装。", true);
   if (response.firstRun && !preferences.guideDismissed && !guide.open) guide.showModal();
+  if (edition === "lite" && response.translationProvider === "ai" && !response.aiCredentialsConfigured) {
+    showMessage("请在「翻译与语法」中重新填写本次会话的 AI 密钥。");
+  }
   if (response.aiCredentialsConfigured && response.translationProvider !== "off") void fetchAiModels();
 }
 
@@ -382,6 +440,27 @@ async function manageDictionaries() {
   if (await recoverNativeProtocol(response)) return;
   showMessage((response && response.message) || "无法打开词典下载器", !response || !response.ok);
 }
+
+const inputFile = document.querySelector("#dictionary-file");
+const importButton = document.querySelector("#import-dictionary");
+importButton.onclick = () => inputFile.click();
+inputFile.onchange = async () => {
+  const file = inputFile.files[0];
+  inputFile.value = "";
+  if (!file || edition !== "lite") return;
+  importButton.disabled = true;
+  try {
+    if (await Wordbook.dictionary() && !confirm("替换当前轻量版词表？生词本和复习进度不会改变。")) return;
+    showMessage("正在导入…");
+    const count = await Wordbook.importDictionary(file);
+    const response = await callNative({ action: "select_dictionary", dictionaryId: "imported" });
+    if (!response?.ok) return showMessage("已导入，请刷新列表并手动选择本地词表。", true);
+    populateDictionaries(response.dictionaries, response.activeDictionary);
+    showMessage("已启用本地词表，共 " + count + " 词。");
+  } catch (error) {
+    showMessage(error.constructor === Error ? error.message : "导入失败，请检查文件和可用空间。", true);
+  } finally { importButton.disabled = false; }
+};
 
 function updateAiEndpointHint() {
   const paths = { responses: "/responses", openai: "/chat/completions", anthropic: "/messages" };
@@ -510,6 +589,7 @@ function renderFavorites(items) {
   const empty = document.querySelector("#empty-favorites");
   empty.hidden = visible.length > 0;
   empty.textContent = keyword ? "没有匹配的收藏。"
+    : !elements.sentenceSaveEnabled.checked ? "可在「通用设置 → 划词卡片」开启「句子收藏」。"
     : "在网页或 PDF 的翻译浮层中点击「收藏」，就能在这里回看句子。";
   document.querySelector("#favorite-list").replaceChildren(...visible.map(({ sourceText, translatedText }) => {
     const row = document.createElement("div");
@@ -527,6 +607,9 @@ search.addEventListener("input", () => renderFavorites(sentences));
 
 chrome.storage?.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
+  for (const input of cardSwitches) {
+    if (changes[input.name]) applyCardSwitch(input, changes[input.name].newValue ?? ClipperUi.cardDefaults[input.name]);
+  }
   if (changes.doubleClickLookupEnabled) elements.doubleClickLookup.checked = changes.doubleClickLookupEnabled.newValue;
   if (changes.triggerMode) showTrigger(changes.triggerMode.newValue || "icon");
   if (changes.autoOpenPdfEnabled) elements.autoOpenPdf.value = ClipperUi.pdfMode(changes.autoOpenPdfEnabled.newValue);
