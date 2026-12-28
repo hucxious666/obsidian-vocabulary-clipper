@@ -2,7 +2,7 @@ const DEFAULTS = {
   credentialsConfigured: false,
   youdaoCredentialsConfigured: false,
   doubleClickLookupEnabled: true,
-  autoOpenPdfEnabled: true,
+  autoOpenPdfEnabled: null,
   activeDictionary: "ecdict",
   dictionaries: [],
   translationProvider: "off",
@@ -32,6 +32,7 @@ const elements = {
   message: document.querySelector("#message"),
   doubleClickLookup: document.querySelector("#double-click-lookup"),
   autoOpenPdf: document.querySelector("#auto-open-pdf"),
+  trigger: document.querySelector("#trigger-mode"),
   dictionary: document.querySelector("#dictionary-select"),
   dictionaryStatus: document.querySelector("#dictionary-status"),
   translationProvider: document.querySelector("#translation-provider"),
@@ -64,6 +65,7 @@ for (const button of categories) {
       else item.removeAttribute("aria-current");
     }
     document.querySelector(".pages").scrollTop = 0;
+    showMessage("");
   });
 }
 
@@ -91,7 +93,7 @@ for (const button of guide.querySelectorAll("[data-start]")) {
       showMessage("打开词典管理器下载词典，完成后刷新并选择。");
     } else if (start === "pdf") {
       elements.autoOpenPdf.focus();
-      showMessage("开启阅读器后，重新打开 PDF 即可。");
+      showMessage("选择打开方式后，重新打开 PDF 即可。");
     } else {
       elements.sectionFile.focus();
       showMessage("选择要收集到的 Markdown 文件并保存。");
@@ -223,12 +225,23 @@ function applySettings(settings) {
   resetAiModels("填写密钥后可获取模型，也可直接填写模型 ID。");
 }
 
+function showTrigger(mode) {
+  elements.trigger.value = mode;
+  document.querySelector("#trigger-hint").textContent = ClipperUi.triggerModes[mode][1];
+}
+
+ClipperUi.populateReadingModes(elements.trigger, elements.autoOpenPdf);
+elements.trigger.addEventListener("change", () => showTrigger(elements.trigger.value));
+
 async function load() {
   const [response, preferences] = await Promise.all([
     callNative({ action: "get_settings" }),
     chrome.storage.local.get({
       doubleClickLookupEnabled: true,
-      autoOpenPdfEnabled: true,
+      autoOpenPdfEnabled: null,
+      triggerMode: "icon",
+      pausedSites: [],
+      savedSentences: [],
       multilingualEnabled: false,
       guideDismissed: false,
     }),
@@ -237,7 +250,10 @@ async function load() {
   await chrome.storage.local.remove("nativeProtocolReloadAt");
   applySettings(response && response.ok ? response : DEFAULTS);
   elements.doubleClickLookup.checked = preferences.doubleClickLookupEnabled;
-  elements.autoOpenPdf.checked = preferences.autoOpenPdfEnabled;
+  elements.autoOpenPdf.value = ClipperUi.pdfMode(preferences.autoOpenPdfEnabled);
+  showTrigger(preferences.triggerMode);
+  renderSites(preferences.pausedSites);
+  renderFavorites(preferences.savedSentences);
   elements.multilingual.checked = preferences.multilingualEnabled;
   if (!response?.ok) return showMessage(response?.message || "无法连接本地服务，请检查安装。", true);
   if (response.firstRun && !preferences.guideDismissed && !guide.open) guide.showModal();
@@ -247,7 +263,6 @@ async function load() {
 async function saveBrowserPreferences() {
   await chrome.storage.local.set({
     doubleClickLookupEnabled: elements.doubleClickLookup.checked,
-    autoOpenPdfEnabled: elements.autoOpenPdf.checked,
   });
   showMessage("浏览体验设置已保存。");
 }
@@ -432,11 +447,91 @@ document.querySelector("#refresh-dictionaries").addEventListener("click", refres
 document.querySelector("#manage-dictionaries").addEventListener("click", manageDictionaries);
 elements.dictionary.addEventListener("change", selectDictionary);
 elements.doubleClickLookup.addEventListener("change", saveBrowserPreferences);
-elements.autoOpenPdf.addEventListener("change", saveBrowserPreferences);
+const siteInput = document.querySelector("#site-input");
+const search = document.querySelector("#favorite-search");
+let sentences = [];
+
+async function updateList(message, success) {
+  try {
+    const result = await chrome.runtime.sendMessage(message);
+    if (!result?.ok) throw new Error();
+    showMessage(success);
+    return true;
+  } catch {
+    showMessage("未能更新本地列表，请重试。", true);
+    return false;
+  }
+}
+
+document.querySelector("#site-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const value = siteInput.value.trim();
+  let url;
+  try {
+    url = new URL(value.includes("://") ? value : "https://" + value);
+    if (!/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password) throw new Error();
+  } catch {
+    siteInput.focus();
+    return showMessage("请输入有效的网站域名或 HTTP(S) 网址。", true);
+  }
+  const site = url.hostname;
+  if (await updateList({ kind: "pause_site", site, paused: true }, "已暂停 " + site)) siteInput.value = "";
+});
+
+function rowButton(label, click) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", click);
+  return button;
+}
+
+function renderSites(sites) {
+  document.querySelector("#site-count").textContent = sites.length;
+  document.querySelector("#empty-sites").hidden = sites.length > 0;
+  document.querySelector("#site-list").replaceChildren(...sites.map((site) => {
+    const row = document.createElement("div");
+    const domain = document.createElement("span");
+    domain.textContent = site;
+    row.append(domain, rowButton("恢复划词", () =>
+      updateList({ kind: "pause_site", site, paused: false }, "已恢复 " + site)));
+    return row;
+  }));
+}
+
+function renderFavorites(items) {
+  sentences = items;
+  search.hidden = !items.length;
+  if (!items.length) search.value = "";
+  const keyword = search.value.trim().toLowerCase();
+  const visible = items.filter(({ sourceText, translatedText }) =>
+    sourceText.toLowerCase().includes(keyword) || translatedText.toLowerCase().includes(keyword));
+  document.querySelector("#favorite-count").textContent = items.length;
+  const empty = document.querySelector("#empty-favorites");
+  empty.hidden = visible.length > 0;
+  empty.textContent = keyword ? "没有匹配的收藏。"
+    : "在网页或 PDF 的翻译浮层中点击「收藏」，就能在这里回看句子。";
+  document.querySelector("#favorite-list").replaceChildren(...visible.map(({ sourceText, translatedText }) => {
+    const row = document.createElement("div");
+    const original = document.createElement("p");
+    original.dir = "auto";
+    original.textContent = sourceText;
+    const translation = document.createElement("p");
+    translation.textContent = translatedText;
+    row.append(original, translation, rowButton("取消收藏", () =>
+      updateList({ kind: "save_sentence", sourceText, saved: false }, "已取消收藏。")));
+    return row;
+  }));
+}
+search.addEventListener("input", () => renderFavorites(sentences));
+
 chrome.storage?.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.doubleClickLookupEnabled) elements.doubleClickLookup.checked = changes.doubleClickLookupEnabled.newValue;
-  if (changes.autoOpenPdfEnabled) elements.autoOpenPdf.checked = changes.autoOpenPdfEnabled.newValue;
+  if (changes.triggerMode) showTrigger(changes.triggerMode.newValue || "icon");
+  if (changes.autoOpenPdfEnabled) elements.autoOpenPdf.value = ClipperUi.pdfMode(changes.autoOpenPdfEnabled.newValue);
+  if (changes.pausedSites) renderSites(changes.pausedSites.newValue || []);
+  if (changes.savedSentences) renderFavorites(changes.savedSentences.newValue || []);
   if (changes.multilingualEnabled) elements.multilingual.checked = changes.multilingualEnabled.newValue;
 });
 load();

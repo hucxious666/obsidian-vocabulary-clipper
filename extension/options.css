@@ -130,6 +130,48 @@ section + section { border-top: 1px solid var(--line); padding-top: 24px; margin
 .check-row .icon { width: 22px; height: 22px; color: var(--accent); }
 .check-row strong { font-weight: 600; font-size: 14.5px; }
 .check-row small { display: block; margin-top: 3px; }
+.check-row select {
+  width: 158px;
+  padding: 6px 11px;
+  font-size: 13px;
+  min-height: 35px;
+}
+.section-title .hint { margin: 0; }
+kbd {
+  padding: 1px 5px;
+  font-family: inherit;
+  background: var(--surface, var(--control));
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+#site-form, #favorite-search { margin-top: 16px; }
+#favorites h2 { margin-bottom: 0; }
+.total {
+  min-width: 26px;
+  border-radius: 13px;
+  background: var(--tint);
+  text-align: center;
+  padding: 2px 8px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.reading-list { margin-top: 14px; display: grid; gap: 10px; }
+.reading-list > div, .empty {
+  background: var(--control);
+  border: 1px solid var(--rim);
+  border-radius: 15px;
+  box-shadow: var(--shadow);
+  padding: 14px 18px;
+  overflow-wrap: anywhere;
+}
+.empty { color: var(--muted); line-height: 1.8; }
+#site-list > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.reading-list button { min-height: 32px; padding: 0 11px; font-size: 13px; color: var(--accent); }
+#favorite-list > div { display: grid; gap: 9px; line-height: 1.7; }
+#favorite-list p + p { color: var(--muted); white-space: pre-wrap; }
+#favorite-list button { justify-self: end; }
+.workspace:has(:is(#sites, #favorites):not([hidden])) footer button { display: none; }
+.workspace:has(:is(#sites, #favorites):not([hidden])) footer:has(#message:empty) { display: none; }
 section > label:not(.check-row), #custom-api label { display: block; font-weight: 550; margin: 16px 0 6px; }
 input:not([type="checkbox"]), select { width: 100%; padding: 8px 13px; }
 input::placeholder { color: var(--muted); opacity: .85; }
@@ -217,9 +259,9 @@ footer {
   h1 { font-size: 16px; }
   header .mark { width: 32px; border-radius: 10px; }
   header span, .privacy { display: none; }
-  nav { margin-top: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  nav { margin-top: 12px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
   nav button { padding: 0 4px; font-size: 13px; min-height: 38px; justify-content: center; gap: 6px; }
-  nav .icon { height: 16px; width: 16px; }
+  nav .icon { display: none; }
   .workspace { border: none; border-top: 1px solid var(--rim); }
   .pages { padding: 22px var(--gutter); }
   h2 { font-size: 22px; margin-bottom: 18px; }
@@ -240,6 +282,8 @@ footer {
   #skip-guide { margin-top: 8px; }
 }
 @media (max-width: 435px) {
-  nav .icon { display: none; }
+  nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .check-row:has(select) { grid-template-columns: 1fr; gap: 7px; }
+  .check-row select { width: 100%; }
   .path-row:has(#ai-model-select, #ai-test-text, #youdao-test-text) { grid-template-columns: minmax(0, 1fr); }
 }

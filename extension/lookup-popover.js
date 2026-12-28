@@ -1,11 +1,24 @@
 (function (root) {
   "use strict";
 
+  const icons = {
+    lookup: "M3 5q4-2 9 1 5-3 9-1v14q-4-2-9 1-5-3-9-1ZM12 6v14",
+    translate: "M3 6h12M9 3v3m3 0c-.6 5-3.6 9-9 12m2-9c1.3 3.4 3.4 5.6 6 7m1 5 5-12 5 12m-8-4h6",
+    pin: "m14 3 7 7-3 1-4 4-.4 4L5 10.4 9 10l4-4ZM9 15l-6 6",
+    copy: "M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM3 15V5a2 2 0 0 1 2-2h10",
+    speak: "M3 9h4l5-4v14l-5-4H3Zm13-1q4 4 0 8m3-11q7 7 0 14",
+    retry: "M20 10a8 8 0 1 0-.8 6M20 4v6h-6",
+    save: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z",
+  };
+
   class LookupPopover {
     constructor(sendNative) {
       this.sendNative = sendNative;
       this.sequence = 0;
       this.anchor = null;
+      this.pinned = false;
+      this.fixedPoint = null;
+      this.speech = null;
       this.dismissOnScroll = false;
       this.multilingualEnabled = false;
       this.translationProvider = "off";
@@ -49,10 +62,63 @@
       return this.translationProvider === "ai" && this.multilingualEnabled;
     }
 
+    supports(action) {
+      return action.mode === "definition" ? this.dictionaryEnabled || this.translationProvider === "ai"
+        : this.translationProvider !== "off";
+    }
+
+    isOffer() {
+      return this.card.classList.contains("lookup-offer");
+    }
+
+    offer(action, rect, run) {
+      if (this.pinned || (this.isOpen() && !this.isOffer())) return;
+      this.offeredText = action.text;
+      this.anchor = { left: rect.right, right: rect.right, top: rect.top, bottom: rect.bottom };
+      this.dismissOnScroll = true;
+      this.card.classList.add("lookup-offer");
+      const word = action.mode === "definition" && this.dictionaryEnabled;
+      const button = this.tool(word ? "lookup" : "translate", word ? "查询单词" : "翻译选区", () => {
+        this.close();
+        run();
+      });
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      this.card.replaceChildren(button);
+      this.open();
+    }
+
+    askPdfReader() {
+      const dialog = this.element("dialog", "lookup-card lookup-pdf-choice");
+      dialog.setAttribute("aria-label", "选择 PDF 阅读器");
+      const actions = this.element("div", "lookup-actions");
+      const reader = this.element("button", "lookup-action", "使用词汇阅读器");
+      const browser = this.element("button", "lookup-action", "使用 Chrome");
+      actions.append(reader, browser);
+      dialog.append(
+        this.element("strong", "lookup-title", "用哪个阅读器打开 PDF？"),
+        this.element("p", "", "词汇阅读器支持划词查词和翻译。将记住本次选择，可在扩展设置中更改。"),
+        actions,
+      );
+      this.shadow.append(dialog);
+      this.card.hidden = true;
+      this.host.style.setProperty("display", "block", "important");
+      return new Promise((resolve) => {
+        reader.onclick = () => dialog.close("reader");
+        browser.onclick = () => dialog.close("browser");
+        dialog.onclose = () => {
+          dialog.remove();
+          this.card.hidden = false;
+          this.close();
+          resolve(dialog.returnValue ? dialog.returnValue === "reader" : null);
+        };
+        dialog.showModal();
+      });
+    }
+
     bindDismissal() {
       document.addEventListener("mousedown", (event) => {
         if (
-          this.host.style.display !== "none"
+          !this.pinned && this.isOpen()
           && ClipperUi.shouldDismissPopover(event, this.host, this.shadow.activeElement)
         ) this.close();
       }, true);
@@ -63,15 +129,55 @@
       }, true);
       window.addEventListener("scroll", (event) => {
         if (
-          this.dismissOnScroll && this.isOpen()
+          !this.pinned && this.dismissOnScroll && this.isOpen()
           && ClipperUi.shouldDismissPopover(event, this.host, this.shadow.activeElement)
         ) this.close();
       }, true);
-      window.addEventListener("resize", () => this.close());
+      window.addEventListener("resize", () => {
+        if (this.isOpen()) this.pinned ? this.position() : this.close();
+      });
+      this.card.addEventListener("pointerdown", (event) => this.startDrag(event));
+    }
+
+    startDrag(event) {
+      if (event.button !== 0 || !event.target.closest(".lookup-header")
+          || event.target.closest("button, input, select")) return;
+      const { left, top } = this.card.getBoundingClientRect();
+      const move = (next) => {
+        if (next.pointerId !== event.pointerId) return;
+        const dx = next.clientX - event.clientX;
+        const dy = next.clientY - event.clientY;
+        if (Math.abs(dx) + Math.abs(dy) < 4 && !this.pinned) return;
+        if (!this.pinned) this.setPinned(true);
+        this.fixedPoint = { left: left + dx, top: top + dy };
+        this.position();
+      };
+      this.card.setPointerCapture(event.pointerId);
+      this.card.addEventListener("pointermove", move);
+      this.card.addEventListener("lostpointercapture", () => {
+        this.card.removeEventListener("pointermove", move);
+      }, { once: true });
+    }
+
+    setPinned(pinned) {
+      this.pinned = pinned;
+      const { left, top } = this.card.getBoundingClientRect();
+      this.fixedPoint = pinned ? { left, top } : null;
+      this.updatePin();
+    }
+
+    updatePin() {
+      const button = this.card.querySelector(".lookup-pin");
+      if (!button) return;
+      button.setAttribute("aria-pressed", String(this.pinned));
+      button.title = this.pinned ? "取消固定" : "固定浮层";
+      button.setAttribute("aria-label", button.title);
     }
 
     async lookup(word, anchor) {
       if (!this.dictionaryEnabled && this.translationProvider !== "ai") return;
+      this.card.classList.remove("lookup-offer");
+      this.stopSpeech();
       const request = ++this.sequence;
       this.anchor = anchor;
       this.dismissOnScroll = true;
@@ -96,17 +202,29 @@
 
     async translate(text, anchor, lookupResponse = null) {
       if (this.translationProvider === "off" && !lookupResponse) return;
+      this.card.classList.remove("lookup-offer");
+      this.stopSpeech();
       const request = ++this.sequence;
       const multilingual = Boolean(lookupResponse) || this.multilingual;
       this.anchor = anchor;
       this.dismissOnScroll = false;
       const header = this.element("header", "lookup-header lookup-topbar");
       const title = this.element("strong", "lookup-title", "划词翻译");
-      header.append(title, this.closeButton());
+      header.append(title, this.headerTools());
       const original = this.element("div", "lookup-original", text);
       original.dir = "auto";
       const translated = this.element("div", "lookup-loading", multilingual ? "正在识别语言并翻译…" : "正在翻译…");
-      this.card.replaceChildren(header, original, translated);
+      const expand = this.element("button", "lookup-expand", "展开原文");
+      expand.hidden = true;
+      expand.setAttribute("aria-expanded", "false");
+      expand.onclick = () => {
+        const expanded = original.classList.toggle("expanded");
+        expand.textContent = expanded ? "收起原文" : "展开原文";
+        expand.setAttribute("aria-expanded", String(expanded));
+        this.position();
+      };
+      this.card.replaceChildren(header, original, expand, translated);
+      const retry = () => lookupResponse ? this.lookup(text, anchor) : this.translate(text, anchor);
       if (!multilingual) this.card.append(this.grammarPanel(text, request));
       this.card.scrollTop = 0;
       this.open();
@@ -125,12 +243,16 @@
           translated.className = "lookup-translation";
           translated.textContent = translation.translatedText || "";
           const source = ClipperUi.translationSourceLabel(translation);
-          translated.after(this.element("div", "lookup-source", `来源：${source}`));
+          translated.after(this.translationTools(translation, retry),
+            this.element("div", "lookup-source", `来源：${source}`));
         }
       } catch (_error) {
         if (request !== this.sequence) return;
         translated.className = "lookup-error";
         translated.textContent = "无法连接本地翻译服务";
+      }
+      if (translated.classList.contains("lookup-error")) {
+        translated.append(this.tool("retry", "重新翻译", retry, true));
       }
       if (multilingual && (!language || language === "en")
           && ClipperUi.classifySelection(text)?.mode === "translation") {
@@ -141,7 +263,7 @@
 
     renderLoading(word) {
       const header = this.element("header", "lookup-header");
-      header.append(this.element("strong", "lookup-word", word), this.closeButton());
+      header.append(this.element("strong", "lookup-word", word), this.headerTools());
       const loading = this.element("div", "lookup-loading", "正在查询释义…");
       this.card.replaceChildren(header, loading);
       this.card.scrollTop = 0;
@@ -151,8 +273,11 @@
     renderError(word, message) {
       this.card.replaceChildren();
       const header = this.element("header", "lookup-header");
-      header.append(this.element("strong", "lookup-word", word), this.closeButton());
+      header.append(this.element("strong", "lookup-word", word), this.headerTools());
       const error = this.element("div", "lookup-error", message || "词典中没有该单词的释义");
+      if (this.translationProvider === "ai" && (!this.dictionaryEnabled || this.multilingual)) {
+        error.append(this.tool("retry", "重试", () => this.lookup(word, this.anchor), true));
+      }
       this.card.append(header, error);
       this.open();
     }
@@ -165,7 +290,14 @@
         this.element("strong", "lookup-word", definition.word || ""),
         this.element("span", "lookup-phonetic", definition.phonetic ? `/${definition.phonetic}/` : ""),
       );
-      header.append(heading, this.closeButton());
+      const tools = this.headerTools(definition.word);
+      tools.prepend(this.tool("copy", "复制释义", (button) => {
+        const meaning = definition.groups.map((group) =>
+          [group.partOfSpeech, group.definitions.join("；")].filter(Boolean).join(" ")
+        ).join("\n");
+        void this.copyText(meaning, button);
+      }));
+      header.append(heading, tools);
       const groups = this.element("div", "lookup-groups");
       for (const group of definition.groups || []) groups.append(this.definitionGroup(group));
       const cached = await chrome.storage.local.get(["sectionFile", "appendFile", "selectedSection", "sections"]);
@@ -341,6 +473,141 @@
       return button;
     }
 
+    tool(icon, label, onClick, showLabel = false) {
+      const button = this.element("button", "lookup-tool lookup-" + icon);
+      button.type = "button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      path.setAttribute("d", icons[icon]);
+      svg.append(path);
+      button.append(svg);
+      if (showLabel) button.append(this.element("span", "", label));
+      button.onclick = (event) => {
+        if (event.isTrusted) onClick(button);
+      };
+      return button;
+    }
+
+    headerTools(word) {
+      const tools = this.element("div", "lookup-tools");
+      if (word) tools.append(this.tool("speak", "单词发音", (button) => this.speak(word, "en", button)));
+      tools.append(this.tool("pin", "固定浮层", () => this.setPinned(!this.pinned)), this.closeButton());
+      return tools;
+    }
+
+    async copyText(text, button) {
+      // 页面可能仍然选中了原文。只在本次点击的复制事件里提供译文，不改动选区。
+      let supplied = false;
+      const provideText = (event) => {
+        if (!event.clipboardData) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        event.clipboardData.setData("text/plain", text);
+        supplied = true;
+      };
+      window.addEventListener("copy", provideText, true);
+      try {
+        supplied = document.execCommand("copy") && supplied;
+      } catch {
+        supplied = false;
+      } finally {
+        window.removeEventListener("copy", provideText, true);
+      }
+      try {
+        if (!supplied) await navigator.clipboard.writeText(text);
+        if (button.isConnected) this.notice("已复制");
+      } catch {
+        if (button.isConnected) this.notice("浏览器未允许复制，请手动选中文字复制。");
+      }
+    }
+
+    notice(text) {
+      let notice = this.card.querySelector(".lookup-notice");
+      if (!notice) {
+        notice = this.element("div", "lookup-notice");
+        notice.setAttribute("role", "status");
+        this.card.querySelector(".lookup-header").after(notice);
+      }
+      notice.textContent = text;
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = setTimeout(() => notice.remove(), 2300);
+      this.position();
+    }
+
+    stopSpeech() {
+      if (!this.speech) return;
+      this.speech.button.setAttribute("aria-pressed", "false");
+      this.speech = null;
+      window.speechSynthesis.cancel();
+    }
+
+    speak(text, language, button) {
+      const stop = this.speech?.button === button;
+      this.stopSpeech();
+      if (stop) return;
+      const synth = window.speechSynthesis;
+      const voice = synth?.getVoices().find((item) =>
+        item.localService && item.lang.toLowerCase().split(/[-_]/)[0] === language);
+      if (!voice) return this.notice("未找到匹配的本机语音，请检查系统语言包。");
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = voice.lang;
+      utterance.voice = voice;
+      this.speech = { utterance, button };
+      button.setAttribute("aria-pressed", "true");
+      utterance.onend = utterance.onerror = (event) => {
+        if (this.speech?.utterance !== utterance) return;
+        this.speech = null;
+        button.setAttribute("aria-pressed", "false");
+        if (event.type === "error") this.notice("无法朗读，请检查本机语音设置。");
+      };
+      synth.speak(utterance);
+    }
+
+    translationTools(translation, retry) {
+      const { sourceText, translatedText, sourceLanguage } = translation;
+      const tools = this.element("div", "lookup-tools lookup-translation-tools");
+      tools.append(
+        this.tool("copy", "复制译文", (button) => this.copyText(translatedText, button), true),
+        this.tool("speak", "朗读原文", (button) => this.speak(sourceText, sourceLanguage || "en", button), true),
+        this.tool("retry", "重新翻译", retry, true),
+      );
+      if (ClipperUi.classifySelection(sourceText, true)?.mode === "translation") {
+        const update = (saved) => {
+          favorite.setAttribute("aria-pressed", String(saved));
+          favorite.title = saved ? "取消收藏" : "收藏句子";
+          favorite.setAttribute("aria-label", favorite.title);
+          favorite.querySelector("span").textContent = saved ? "已收藏" : "收藏";
+        };
+        const favorite = this.tool("save", "收藏", async (button) => {
+          button.disabled = true;
+          try {
+            const saved = button.getAttribute("aria-pressed") !== "true";
+            const result = await chrome.runtime.sendMessage({
+              kind: "save_sentence", sourceText, translatedText, saved,
+            });
+            if (!result?.ok) throw new Error();
+            update(saved);
+            if (button.isConnected) this.notice(saved ? "已保存到「句子收藏」" : "已取消收藏");
+          } catch {
+            if (button.isConnected) this.notice("无法更新收藏，请检查扩展存储空间。");
+          } finally {
+            button.disabled = false;
+          }
+        }, true);
+        favorite.disabled = true;
+        chrome.storage.local.get({ savedSentences: [] }).then(({ savedSentences }) => {
+          update(savedSentences.some((item) => item.sourceText === sourceText));
+          favorite.disabled = false;
+        });
+        tools.append(favorite);
+      }
+      return tools;
+    }
+
     closeButton() {
       const button = this.element("button", "lookup-close", "×");
       button.type = "button";
@@ -358,31 +625,44 @@
 
     open() {
       this.host.style.setProperty("display", "block", "important");
+      this.updatePin();
+      if (!this.isOffer()) window.speechSynthesis?.getVoices();
       requestAnimationFrame(() => this.position());
     }
 
     position() {
       if (!this.anchor || this.host.style.display === "none") return;
+      const original = this.card.querySelector(".lookup-original");
+      if (original && !original.classList.contains("expanded")) {
+        this.card.querySelector(".lookup-expand").hidden = original.scrollHeight <= original.clientHeight + 1;
+      }
       const size = this.card.getBoundingClientRect();
-      const result = ClipperUi.positionPopover(
+      const result = this.fixedPoint || ClipperUi.positionPopover(
         this.anchor,
         { width: size.width || 360, height: size.height || 260 },
         { width: window.innerWidth, height: window.innerHeight },
       );
-      this.host.style.setProperty("left", `${result.left}px`, "important");
-      this.host.style.setProperty("top", `${result.top}px`, "important");
-      this.card.dataset.placement = result.placement;
+      const left = Math.max(12, Math.min(result.left, innerWidth - size.width - 12));
+      const top = Math.max(12, Math.min(result.top, innerHeight - size.height - 12));
+      this.host.style.setProperty("left", `${left}px`, "important");
+      this.host.style.setProperty("top", `${top}px`, "important");
+      this.card.dataset.placement = result.placement || "fixed";
     }
 
     close() {
       this.sequence += 1;
+      this.offeredText = "";
+      this.stopSpeech();
+      this.pinned = false;
+      this.fixedPoint = null;
+      this.card.classList.remove("lookup-offer");
       this.host.style.setProperty("display", "none", "important");
       this.card.replaceChildren();
       this.anchor = null;
     }
 
     isOpen() {
-      return this.host.style.display !== "none";
+      return !this.card.hidden && this.host.style.display !== "none";
     }
   }
 

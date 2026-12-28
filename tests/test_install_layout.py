@@ -33,11 +33,11 @@ class InstallLayoutTests(unittest.TestCase):
     def test_version_lookup_permissions_and_controls_are_packaged(self):
         manifest = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
         options = (ROOT / "extension" / "options.html").read_text(encoding="utf-8")
-        self.assertEqual("1.7.0", manifest["version"])
+        self.assertEqual("1.8.0", manifest["version"])
         self.assertEqual(["http://*/*", "https://*/*", "file:///*"], manifest["host_permissions"])
         scripts = manifest["content_scripts"][0]
         self.assertEqual(
-            ["lib.js", "lookup-details.js", "lookup-popover.js", "content.js"], scripts["js"]
+            ["lib.js", "lookup-details.js", "lookup-popover.js", "selection.js", "content.js"], scripts["js"]
         )
         resources = manifest["web_accessible_resources"][0]["resources"]
         self.assertIn("lookup-popover.css", resources)
@@ -112,13 +112,15 @@ class InstallLayoutTests(unittest.TestCase):
         popover = (ROOT / "extension" / "lookup-popover.js").read_text(encoding="utf-8")
         content = (ROOT / "extension" / "content.js").read_text(encoding="utf-8")
         viewer = (ROOT / "extension" / "viewer.js").read_text(encoding="utf-8")
+        selection = (ROOT / "extension" / "selection.js").read_text(encoding="utf-8")
         self.assertIn('action: "translate_selection"', popover)
         self.assertIn('action: "create_section_and_add_entry"', popover)
         self.assertIn('action: "select_section"', popover)
-        self.assertIn('action.mode === "translation"', content)
-        self.assertIn('action.mode === "translation"', viewer)
-        self.assertIn('document.addEventListener("selectionchange"', viewer)
-        self.assertIn('window.addEventListener("mouseup"', viewer)
+        self.assertIn("bindReading(popover", content)
+        self.assertIn("bindReading(popover", viewer)
+        self.assertIn('action.mode === "translation"', selection)
+        self.assertIn('document.addEventListener("selectionchange"', selection)
+        self.assertIn('window.addEventListener("mouseup"', selection)
 
     def test_install_and_uninstall_scripts_are_idempotent_by_design(self):
         install = (ROOT / "install.ps1").read_text(encoding="utf-8-sig")

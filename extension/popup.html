@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>词汇采集器 · 快捷面板</title>
   <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="lookup-popover.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -27,13 +28,17 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m0-11 12 4-5 2-2 5Z"/></svg>
         网页划词<input id="doubleClickLookupEnabled" type="checkbox" role="switch">
       </label>
+      <label class="check-row">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="5"/><path d="M12 3v7M4 10h16"/></svg>
+        触发方式<select id="trigger-mode"></select>
+      </label>
       <label class="check-row" id="multi-row" hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
         多语言 AI 翻译<input id="multilingualEnabled" type="checkbox" role="switch">
       </label>
       <label class="check-row">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8m-8 4h5"/></svg>
-        自动打开 PDF 阅读器<input id="autoOpenPdfEnabled" type="checkbox" role="switch">
+        打开 PDF<select id="pdf-mode"></select>
       </label>
     </div>
     <section class="services" aria-label="已选择的服务">

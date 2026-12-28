@@ -31,6 +31,12 @@
         <button type="button" aria-controls="translation">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M9 3v3m3 0c-.6 5-3.6 9-9 12m2-9c1.3 3.4 3.4 5.6 6 7m1 5 5-12 5 12m-8-4h6"/></svg>翻译与语法
         </button>
+        <button type="button" aria-controls="sites">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>网站管理
+        </button>
+        <button type="button" aria-controls="favorites">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/></svg>句子收藏
+        </button>
       </nav>
       <button id="open-guide" type="button">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg>使用引导
@@ -44,20 +50,25 @@
         <article id="general" aria-labelledby="general-title">
           <h2 id="general-title">通用设置</h2>
           <section>
-            <h3>浏览体验</h3>
+            <div class="section-title"><h3>浏览体验</h3><span class="hint">更改立即生效</span></div>
             <div class="switches">
               <label class="check-row" for="double-click-lookup">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11V5a1 1 0 0 1 1-1h6m4 0h4a1 1 0 0 1 1 1v3M4 15v4a1 1 0 0 0 1 1h3m3-9 10 3-4 2.4 3.4 3.4-1.6 1.6-3.4-3.4-2.4 4Z"/></svg>
-                <span><strong>网页选区查词与翻译</strong><small>选中英文单词查看释义，选中短语或句子查看翻译。</small></span>
+                <span><strong>网页划词</strong><small>关闭后，内置 PDF 阅读器仍可独立划词。</small></span>
                 <input id="double-click-lookup" type="checkbox" role="switch">
+              </label>
+              <label class="check-row reading-row" for="trigger-mode">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM12 3v7M4 10h16"/></svg>
+                <span><strong>触发方式</strong><small id="trigger-hint">选中文字后显示图标，点击才查询。复制文字不会触发翻译。</small></span>
+                <select id="trigger-mode"></select>
               </label>
               <label class="check-row" for="auto-open-pdf">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8m-8 4h5"/></svg>
-                <span><strong>自动使用词汇 PDF 阅读器</strong><small>打开 PDF 时直接进入支持划词的阅读器。</small></span>
-                <input id="auto-open-pdf" type="checkbox" role="switch">
+                <span><strong>PDF 打开方式</strong><small>词汇阅读器与网页使用相同的触发方式。</small></span>
+                <select id="auto-open-pdf"></select>
               </label>
             </div>
-            <p class="hint">读取本地 PDF 需在 Chrome 扩展详情中开启「允许访问文件网址」。</p>
+            <p class="hint">选中后按 <kbd>Alt</kbd> + <kbd>Q</kbd> 可直接查询。读取本地 PDF 需开启「允许访问文件网址」。</p>
           </section>
           <section>
             <div class="section-title"><h3>离线词典</h3><span id="dictionary-status" class="status">未安装</span></div>
@@ -71,6 +82,29 @@
           </section>
         </article>
 
+        <article id="sites" aria-labelledby="sites-title" hidden>
+          <h2 id="sites-title">网站管理</h2>
+          <section>
+            <h3>暂停网站划词</h3>
+            <p class="hint">只匹配当前域名，不包含其他子域名。暂停后，本站的网页和 PDF 都不会触发划词。</p>
+            <form id="site-form" class="path-row">
+              <input type="text" id="site-input" aria-label="网站域名或网址" placeholder="输入域名或粘贴网址，如 example.com" autocomplete="off" required>
+              <button type="submit" class="primary">暂停划词</button>
+            </form>
+          </section>
+          <section>
+            <div class="section-title"><h3>已暂停的网站</h3><span class="total" id="site-count">0</span></div>
+            <div id="site-list" class="reading-list"></div>
+            <p id="empty-sites" class="empty">暂无暂停的网站。也可以在网页上打开扩展面板，选择「暂停本站划词」。</p>
+          </section>
+        </article>
+        <article id="favorites" aria-labelledby="favorites-title" hidden>
+          <div class="section-title"><h2 id="favorites-title">句子收藏</h2><span class="total" id="favorite-count">0</span></div>
+          <p class="hint">仅在此浏览器保存你主动收藏的原文和译文。</p>
+          <input type="search" id="favorite-search" aria-label="搜索收藏" placeholder="搜索原文或译文" hidden>
+          <div id="favorite-list" class="reading-list"></div>
+          <p id="empty-favorites" class="empty">在网页或 PDF 的翻译浮层中点击「收藏」，就能在这里回看句子。</p>
+        </article>
         <article id="notes" aria-labelledby="notes-title" hidden>
           <h2 id="notes-title">笔记与章节</h2>
           <p id="note-warning" role="status" hidden></p>

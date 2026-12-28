@@ -6,6 +6,28 @@ const MENU_APPEND = "append-to-note";
 const nativeClient = ClipperUi.createNativeClient(() => chrome.runtime.connectNative(HOST_NAME));
 let pendingCounts = Promise.resolve();
 let menuRevision = 0;
+let listWrites = Promise.resolve();
+
+// 多个标签页同时操作时，基于最近一次成功保存的列表更新。
+async function updateList(message) {
+  if (message.kind === "save_sentence") {
+    const { sourceText, translatedText, saved } = message;
+    if (typeof sourceText !== "string" || !sourceText.trim() || sourceText.length > 500) return false;
+    if (saved && (typeof translatedText !== "string" || !translatedText.trim())) return false;
+    const { savedSentences } = await chrome.storage.local.get({ savedSentences: [] });
+    const next = savedSentences.filter((item) => item.sourceText !== sourceText);
+    if (saved) next.unshift({ sourceText, translatedText });
+    await chrome.storage.local.set({ savedSentences: next });
+  } else {
+    const { site, paused } = message;
+    if (!site || typeof site !== "string" || typeof paused !== "boolean") return false;
+    const { pausedSites } = await chrome.storage.local.get({ pausedSites: [] });
+    const next = pausedSites.filter((name) => name !== site);
+    if (paused) next.unshift(site);
+    await chrome.storage.local.set({ pausedSites: next });
+  }
+  return true;
+}
 
 // 只保留当天的成功次数，不保存选区或网页内容。
 function countSuccess(action, response) {
@@ -102,6 +124,11 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.kind === "save_sentence" || message?.kind === "pause_site") {
+    listWrites = listWrites.then(() => updateList(message)).catch(() => false);
+    listWrites.then((ok) => sendResponse({ ok }));
+    return true;
+  }
   if (message && message.kind === "open_pdf_viewer") {
     if (!ClipperUi.isSafePdfSource(message.sourceUrl) || !sender.tab || !sender.tab.id) {
       sendResponse({ ok: false, status: "invalid", message: "PDF 地址无效" });
@@ -146,5 +173,16 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") void chrome.runtime.openOptionsPage();
 });
-chrome.runtime.onStartup.addListener(initializeUi);
-void initializeUi();
+
+// v1.7 会在启动时缓存词典状态。首次写入这份缓存前，先区分新装和原有用户。
+async function initializeReading() {
+  const previous = await chrome.storage.local.get(["triggerMode", "activeDictionary", "doubleClickLookupEnabled"]);
+  if (!previous.triggerMode) {
+    const upgrade = "activeDictionary" in previous || "doubleClickLookupEnabled" in previous;
+    await chrome.storage.local.set({ triggerMode: upgrade ? "auto" : "icon" });
+  }
+  await initializeUi();
+}
+
+chrome.runtime.onStartup.addListener(initializeReading);
+void initializeReading();

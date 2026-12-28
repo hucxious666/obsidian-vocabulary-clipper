@@ -199,13 +199,43 @@
     return normalizeLookupText(text.slice(start, end));
   }
 
+  const triggerModes = {
+    icon: ["点击图标", "选中文字后显示图标，点击才查询。复制文字不会触发翻译。"],
+    auto: ["自动查询", "选中后直接查询，在线翻译可能产生费用。"],
+    double: ["双击查词", "双击英文单词查词。翻译句子时，先选中再按 Alt + Q。"],
+    alt: ["按住 Alt 划词", "按住 Alt 选中文字，松开鼠标后查询。"],
+    shortcut: ["仅快捷键", "选中文字后按 Alt + Q 查询。"],
+  };
+
+  const pdfModes = { ask: "首次询问", reader: "词汇阅读器", browser: "Chrome 阅读器" };
+
+  function pdfMode(value) {
+    if (value === true) return "reader";
+    if (value === false) return "browser";
+    return "ask";
+  }
+
+  function populateReadingModes(trigger, pdf) {
+    for (const [key, [name]] of Object.entries(triggerModes)) trigger.add(new Option(name, key));
+    for (const [key, name] of Object.entries(pdfModes)) pdf.add(new Option(name, key));
+    trigger.addEventListener("change", () => chrome.storage.local.set({ triggerMode: trigger.value }));
+    pdf.addEventListener("change", () => chrome.storage.local.set({
+      autoOpenPdfEnabled: pdf.value === "ask" ? null : pdf.value === "reader",
+    }));
+  }
+
   function createSelectionDispatcher(onAction, timers = {}) {
     const setTimer = timers.set || ((callback, delay) => setTimeout(callback, delay));
     const clearTimer = timers.clear || ((timer) => clearTimeout(timer));
     let pendingTimer = null;
+    function cancel() {
+      if (pendingTimer !== null) clearTimer(pendingTimer);
+      pendingTimer = null;
+    }
     return {
+      cancel,
       schedule(readSelection, context, delay = 0, multilingual = false) {
-        if (pendingTimer !== null) clearTimer(pendingTimer);
+        cancel();
         pendingTimer = setTimer(() => {
           pendingTimer = null;
           const selection = readSelection();
@@ -302,6 +332,9 @@
     aiPresets,
     findAiPreset,
     activePack,
+    triggerModes,
+    pdfMode,
+    populateReadingModes,
     addPdfBypass,
     canForwardNativeAction,
     classifySelection,

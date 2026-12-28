@@ -5,7 +5,11 @@ const currentSection = document.querySelector("#current-section");
 const modeHint = document.querySelector("#mode-hint");
 const switches = document.querySelectorAll(".check-row input");
 const pause = document.querySelector("#pause-site");
+const trigger = document.querySelector("#trigger-mode");
+const pdfMode = document.querySelector("#pdf-mode");
+ClipperUi.populateReadingModes(trigger, pdfMode);
 let site = "";
+let inReader = false;
 
 function applyState(settings) {
   const pack = ClipperUi.activePack(settings);
@@ -17,6 +21,9 @@ function applyState(settings) {
   document.querySelector("#provider").title = provider;
   document.querySelector("#multi-row").hidden = !ai;
   for (const input of switches) input.checked = Boolean(settings[input.id]);
+  trigger.value = settings.triggerMode;
+  trigger.title = ClipperUi.triggerModes[trigger.value][1] + " 快捷键：Alt + Q";
+  pdfMode.value = ClipperUi.pdfMode(settings.autoOpenPdfEnabled);
   const counts = settings.dailyCounts?.day === new Date().toDateString() ? settings.dailyCounts : {};
   for (const key of ["lookedUp", "translated", "added"]) {
     document.getElementById(key).textContent = counts[key] || 0;
@@ -32,7 +39,7 @@ function applyState(settings) {
     ? "新词条显示释义，图标标注「明」。"
     : "仅遮蔽新词条的释义。";
   const paused = settings.pausedSites.includes(site);
-  pause.hidden = !site || !settings.doubleClickLookupEnabled;
+  pause.hidden = !site || (!inReader && !settings.doubleClickLookupEnabled);
   pause.title = site;
   pause.querySelector("span").textContent = paused ? "恢复本站划词" : "暂停本站划词";
   pause.querySelector("path").setAttribute("d", paused ? "M7 4v16l12-8Z" : "M8 5v14m8-14v14");
@@ -41,7 +48,7 @@ function applyState(settings) {
 async function load() {
   const settings = await chrome.storage.local.get({
     meaningStyle: "covered", selectedSection: "", sectionFile: "", appendFile: "",
-    doubleClickLookupEnabled: true, autoOpenPdfEnabled: true, multilingualEnabled: false,
+    doubleClickLookupEnabled: true, autoOpenPdfEnabled: null, multilingualEnabled: false, triggerMode: "icon",
     translationProvider: "off", aiService: "", aiModel: "", activeDictionary: "", dictionaries: [],
     dailyCounts: {}, pausedSites: [],
   });
@@ -65,9 +72,11 @@ for (const input of switches) {
 
 pause.addEventListener("click", async () => {
   if (!site) return;
-  const { pausedSites } = await chrome.storage.local.get({ pausedSites: [] });
-  const next = pausedSites.includes(site) ? pausedSites.filter((item) => item !== site) : [...pausedSites, site];
-  await chrome.storage.local.set({ pausedSites: next }).catch(reportError);
+  try {
+    const { pausedSites } = await chrome.storage.local.get({ pausedSites: [] });
+    const response = await chrome.runtime.sendMessage({ kind: "pause_site", site, paused: !pausedSites.includes(site) });
+    if (!response?.ok) reportError();
+  } catch { reportError(); }
 });
 
 for (const input of styleInputs) {
@@ -88,7 +97,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 async function initialize() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (/^https?:\/\//.test(tab?.url)) site = new URL(tab.url).hostname;
+  inReader = tab?.url?.startsWith(chrome.runtime.getURL("viewer.html?"));
+  const url = inReader ? new URL(tab.url).searchParams.get("src") : tab?.url;
+  if (/^https?:\/\//.test(url) && ClipperUi.isSafePdfSource(url)) site = new URL(url).hostname;
   await load();
 }
 

@@ -18,62 +18,9 @@ let pdfDocument = null;
 let pdfViewer = null;
 let pdfjsLib = null;
 let viewerLibrary = null;
-let lastSelectionPoint = { clientX: 0, clientY: 0 };
-let lastSelectionAction = { at: 0, key: "" };
-const selectionDispatcher = ClipperUi.createSelectionDispatcher(handleSelectionAction);
-
 function showStatus(message, error = false) {
   elements.status.textContent = message;
   elements.status.classList.toggle("error", error);
-}
-
-function selectionAnchor(selection, event) {
-  if (selection && selection.rangeCount) {
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    if (rect.width || rect.height) return rect;
-  }
-  return { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY };
-}
-
-function handleSelectionAction(action, selection, point) {
-  const now = Date.now();
-  const key = `${action.mode}:${action.text}`;
-  if (lastSelectionAction.key === key && now - lastSelectionAction.at < 800) return;
-  lastSelectionAction = { at: now, key };
-  const anchor = selectionAnchor(selection, point);
-  if (action.mode === "translation") popover.translate(action.text, anchor);
-  else popover.lookup(action.text, anchor);
-}
-
-function queueSelection(point, delay = 0) {
-  selectionDispatcher.schedule(() => window.getSelection(), point, delay, popover.multilingual);
-}
-
-function bindLookup() {
-  window.addEventListener("mousedown", (event) => {
-    if (
-      event.button !== 0
-      || !ClipperUi.shouldHandleSelectionEvent(event, popover.host, popover.isOpen())
-    ) return;
-    lastSelectionPoint = { clientX: event.clientX, clientY: event.clientY };
-  }, true);
-  document.addEventListener("selectionchange", (event) => {
-    if (!ClipperUi.shouldHandleSelectionEvent(event, popover.host, popover.isOpen())) return;
-    queueSelection(lastSelectionPoint, 200);
-  }, true);
-  window.addEventListener("mouseup", (event) => {
-    if (
-      event.button !== 0
-      || !ClipperUi.shouldHandleSelectionEvent(event, popover.host, popover.isOpen())
-    ) return;
-    lastSelectionPoint = { clientX: event.clientX, clientY: event.clientY };
-    queueSelection(lastSelectionPoint);
-  }, true);
-  document.addEventListener("dblclick", (event) => {
-    if (!ClipperUi.shouldHandleSelectionEvent(event, popover.host, popover.isOpen())) return;
-    lastSelectionPoint = { clientX: event.clientX, clientY: event.clientY };
-    queueSelection(lastSelectionPoint);
-  }, true);
 }
 
 function bindToolbar(eventBus) {
@@ -147,7 +94,7 @@ async function loadPdf() {
     elements.pageNumber.max = String(pdfDocument.numPages);
     linkService.setDocument(pdfDocument, null);
     pdfViewer.setDocument(pdfDocument);
-    showStatus("选中英文单词查看释义，选中短语或句子查看翻译");
+    showStatus("选中后可按 Alt + Q 查询");
   } catch (error) {
     showStatus(`PDF 加载失败：${error && error.message ? error.message : "未知错误"}`, true);
   }
@@ -157,7 +104,8 @@ async function bootstrap() {
   pdfjsLib = await import("./vendor/pdfjs/build/pdf.min.js");
   globalThis.pdfjsLib = pdfjsLib;
   viewerLibrary = await import("./vendor/pdfjs/web/pdf_viewer.js");
-  bindLookup();
+  const site = ClipperUi.isSafePdfSource(sourceUrl) ? new URL(sourceUrl).hostname : "";
+  bindReading(popover, { site, viewer: elements.viewer });
   await loadPdf();
 }
 
