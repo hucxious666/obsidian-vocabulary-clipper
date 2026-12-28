@@ -107,7 +107,14 @@
                 <option value="ai">AI 翻译</option>
               </select>
             </div>
-            <p class="hint">用于短语、句子翻译和词典缺失的释义。语法分析始终使用 AI。</p>
+            <p class="hint">用于短语、句子翻译和词典缺失的释义。英语语法分析始终使用 AI。</p>
+            <div id="multilingual-settings" class="switches" hidden>
+              <label class="check-row" for="multilingual">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+                <span><strong>多语言 AI 翻译</strong><small>自动识别网页和 PDF 中的外语选区，译为简体中文。纯中文不触发，英文单词优先查词典。</small></span>
+                <input id="multilingual" type="checkbox" role="switch">
+              </label>
+            </div>
           </section>
 
           <section>
@@ -133,7 +140,7 @@
             <p id="ai-model-status" class="hint" role="status">填好地址和 Key 即可获取模型，无需先保存。</p>
             <label for="ai-model">模型 ID（也可手动填写）</label>
             <input id="ai-model" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="填写服务商提供的模型 ID">
-            <label for="ai-test-text">测试句子</label>
+            <label for="ai-test-text">测试文本</label>
             <div class="path-row">
               <input id="ai-test-text" type="text" maxlength="500" value="Liverpool are playing well." autocomplete="off">
               <button id="test-ai" type="button">测试 AI 翻译</button>

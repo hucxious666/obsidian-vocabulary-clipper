@@ -7,6 +7,15 @@
       this.sequence = 0;
       this.anchor = null;
       this.dismissOnScroll = false;
+      this.multilingual = false;
+      chrome.storage.local.get({ multilingualEnabled: false }).then((settings) => {
+        this.multilingual = settings.multilingualEnabled;
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.multilingualEnabled) {
+          this.multilingual = changes.multilingualEnabled.newValue === true;
+        }
+      });
       this.host = document.createElement("div");
       this.host.id = "obsidian-vocabulary-lookup";
       this.host.dataset.ovcVersion = chrome.runtime.getManifest().version;
@@ -58,11 +67,16 @@
       this.dismissOnScroll = true;
       this.renderLoading(word);
       try {
-        const response = await this.sendNative({ action: "lookup_definition", text: word });
+        const response = await this.sendNative({
+          action: "lookup_definition", text: word, multilingual: this.multilingual,
+        });
         if (request !== this.sequence) return;
         if (!response || !response.ok) {
           this.renderError(word, response && response.message);
           return;
+        }
+        if (response.translation) {
+          return this.translate(word, anchor, response);
         }
         await this.renderDefinition(response.definition, request);
       } catch (_error) {
@@ -70,25 +84,32 @@
       }
     }
 
-    async translate(text, anchor) {
+    async translate(text, anchor, lookupResponse = null) {
       const request = ++this.sequence;
+      const multilingual = Boolean(lookupResponse) || this.multilingual;
       this.anchor = anchor;
       this.dismissOnScroll = false;
       const header = this.element("header", "lookup-header lookup-topbar");
-      header.append(this.element("strong", "lookup-title", "划词翻译"), this.closeButton());
+      const title = this.element("strong", "lookup-title", "划词翻译");
+      header.append(title, this.closeButton());
       const original = this.element("div", "lookup-original", text);
-      const translated = this.element("div", "lookup-loading", "正在翻译…");
-      this.card.replaceChildren(header, original, translated, this.grammarPanel(text, request));
+      original.dir = "auto";
+      const translated = this.element("div", "lookup-loading", multilingual ? "正在识别语言并翻译…" : "正在翻译…");
+      this.card.replaceChildren(header, original, translated);
+      if (!multilingual) this.card.append(this.grammarPanel(text, request));
       this.card.scrollTop = 0;
       this.open();
+      let language;
       try {
-        const response = await this.sendNative({ action: "translate_selection", text });
+        const response = lookupResponse || await this.sendNative({ action: "translate_selection", text, multilingual });
         if (request !== this.sequence) return;
         if (!response || !response.ok) {
           translated.className = "lookup-error";
           translated.textContent = response?.message || "翻译失败";
         } else {
           const translation = response.translation;
+          language = translation.sourceLanguage;
+          title.textContent = ClipperUi.translationDirection(translation) || "划词翻译";
           original.textContent = translation.sourceText || text;
           translated.className = "lookup-translation";
           translated.textContent = translation.translatedText || "";
@@ -99,6 +120,10 @@
         if (request !== this.sequence) return;
         translated.className = "lookup-error";
         translated.textContent = "无法连接本地翻译服务";
+      }
+      if (multilingual && (!language || language === "en")
+          && ClipperUi.classifySelection(text)?.mode === "translation") {
+        this.card.append(this.grammarPanel(text, request));
       }
       this.open();
     }

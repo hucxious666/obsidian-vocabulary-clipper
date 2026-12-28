@@ -46,7 +46,7 @@ function handleSelectionAction(action, selection, point) {
 }
 
 function queueSelection(point, delay = 0) {
-  selectionDispatcher.schedule(() => window.getSelection(), point, delay);
+  selectionDispatcher.schedule(() => window.getSelection(), point, delay, popover.multilingual);
 }
 
 function bindLookup() {
@@ -147,7 +147,7 @@ async function loadPdf() {
     elements.pageNumber.max = String(pdfDocument.numPages);
     linkService.setDocument(pdfDocument, null);
     pdfViewer.setDocument(pdfDocument);
-    showStatus("选中英文单词查看释义，选中英文句子进行翻译");
+    showStatus("选中英文单词查看释义，选中短语或句子查看翻译");
   } catch (error) {
     showStatus(`PDF 加载失败：${error && error.message ? error.message : "未知错误"}`, true);
   }

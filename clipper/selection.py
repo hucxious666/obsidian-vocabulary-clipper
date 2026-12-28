@@ -23,10 +23,18 @@ def normalize_selection(value: str) -> str:
     return normalized
 
 
-def normalize_translation_selection(value: str) -> str:
+def normalize_translation_selection(value: str, *, multilingual: bool = False) -> str:
     if not isinstance(value, str):
         raise InvalidSelection("选区必须是文本")
     normalized = re.sub(r"\s+", " ", unicodedata.normalize("NFC", value).strip())
+    if multilingual:
+        # 纯汉字、数字和标点不送往 AI；带假名的日语和混合选区保留全文。
+        if len(normalized) > 500 or not any(
+            char.isalpha() and not unicodedata.name(char, "").startswith(("CJK ", "IDEOGRAPHIC "))
+            for char in normalized
+        ):
+            raise InvalidSelection("请选择包含外语的文本（最多 500 字符）")
+        return normalized
     words = _TRANSLATION_WORD.findall(normalized)
     has_non_english_letter = any(
         character.isalpha() and not character.isascii() for character in normalized

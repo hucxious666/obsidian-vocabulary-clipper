@@ -6,7 +6,7 @@ from typing import Callable
 
 from .config import AppConfig, ConfigStore, SettingsValidationError
 from .ai_translator import AiTranslateError, AiTranslator
-from .dictionary import DictionaryLookup, LookupNotFound
+from .dictionary import DictionaryLookup, LookupNotFound, WordNotFound
 from .dictionary_presenter import definition_payload, markdown_meaning
 from .entry import added_response, normalize_meaning_style
 from .grammar_service import analyze_grammar
@@ -232,7 +232,16 @@ class ClipperService:
     def _lookup_definition(self, message: dict) -> dict:
         word = normalize_selection(str(message.get("text") or ""))
         config = self.config_store.load()
-        entry = self._lookup_entry(config, word)
+        try:
+            entry = self._lookup_entry(config, word)
+        except WordNotFound:
+            # 纯拉丁字母的外语单词也会先查词典，仅在未命中时交给 AI 识别。
+            if message.get("multilingual") is not True or config.translation_provider != "ai":
+                raise
+            return translate_selection(
+                word, config, self.translator_factory, self.youdao_factory, self.ai_factory,
+                multilingual=True,
+            )
         payload = definition_payload(entry)
         if not payload["groups"]:
             translation = self._translate_word(config, word)
@@ -253,6 +262,7 @@ class ClipperService:
         return translate_selection(
             str(message.get("text") or ""), self.config_store.load(),
             self.translator_factory, self.youdao_factory, self.ai_factory,
+            multilingual=message.get("multilingual") is True,
         )
 
     def _test_ai_translation(self, message: dict) -> dict:
@@ -260,6 +270,7 @@ class ClipperService:
             str(message.get("text") or ""),
             replace(self.config_store.load(), translation_provider="ai"),
             self.translator_factory, self.youdao_factory, self.ai_factory,
+            multilingual=message.get("multilingual") is True,
         )
         return {
             "ok": True, "status": "ok", "preview": result["translation"],

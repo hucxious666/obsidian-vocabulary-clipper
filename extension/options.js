@@ -35,6 +35,7 @@ const elements = {
   dictionary: document.querySelector("#dictionary-select"),
   dictionaryStatus: document.querySelector("#dictionary-status"),
   translationProvider: document.querySelector("#translation-provider"),
+  multilingual: document.querySelector("#multilingual"),
   aiProtocol: document.querySelector("#ai-protocol"),
   aiEndpoint: document.querySelector("#ai-endpoint"),
   aiModel: document.querySelector("#ai-model"),
@@ -121,6 +122,7 @@ function populateDictionaries(dictionaries, selected) {
 
 function updateProviderFields() {
   const useAi = elements.translationProvider.value === "ai";
+  document.querySelector("#multilingual-settings").hidden = !useAi;
   document.querySelector("#baidu-settings").hidden = useAi;
   document.querySelector("#youdao-settings").hidden = useAi;
 }
@@ -167,6 +169,7 @@ async function load() {
     chrome.storage.local.get({
       doubleClickLookupEnabled: true,
       autoOpenPdfEnabled: true,
+      multilingualEnabled: false,
     }),
   ]);
   if (await recoverNativeProtocol(response)) return;
@@ -174,6 +177,7 @@ async function load() {
   applySettings(response && response.ok ? response : DEFAULTS);
   elements.doubleClickLookup.checked = preferences.doubleClickLookupEnabled;
   elements.autoOpenPdf.checked = preferences.autoOpenPdfEnabled;
+  elements.multilingual.checked = preferences.multilingualEnabled;
   if (!response || !response.ok) showMessage("请保存设置并配置所选翻译服务的凭据。", true);
   if (response?.ok && response.aiCredentialsConfigured) void fetchAiModels();
 }
@@ -203,6 +207,7 @@ async function save() {
   showMessage("正在保存…");
   suggestAiProvider();
   const traditional = elements.translationProvider.value === "traditional";
+  const multilingualEnabled = !traditional && elements.multilingual.checked;
   const response = await callNative({
     action: "save_settings",
     sectionFile: elements.sectionFile.value.trim(),
@@ -220,6 +225,8 @@ async function save() {
     aiApiKey: elements.aiApiKey.value,
   });
   if (!response || !response.ok) return showMessage((response && response.message) || "保存失败", true);
+  await chrome.storage.local.set({ multilingualEnabled });
+  elements.multilingual.checked = multilingualEnabled;
   elements.appId.value = "";
   elements.secretKey.value = "";
   elements.youdaoAppKey.value = "";
@@ -315,8 +322,10 @@ async function testAiTranslation() {
   preview.textContent = "";
   showMessage("正在测试已保存的 AI 配置…");
   try {
+    const { multilingualEnabled } = await chrome.storage.local.get({ multilingualEnabled: false });
     const response = await callNative({
       action: "test_ai_translation", text: document.querySelector("#ai-test-text").value,
+      multilingual: multilingualEnabled,
     });
     if (!response || !response.ok) return showMessage(response?.message || "AI 翻译测试失败", true);
     preview.textContent = ClipperUi.formatTranslationPreview(response.preview);

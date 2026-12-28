@@ -13,6 +13,10 @@ class LookupNotFound(LookupError):
     pass
 
 
+class WordNotFound(LookupNotFound):
+    """词典可用，但单词或音标缺失。"""
+
+
 @dataclass(frozen=True)
 class DictionarySense:
     part_of_speech: str
@@ -61,7 +65,7 @@ class DictionaryLookup:
                 displayed = exact or lemma
                 meaning = self._meaning_entry(connection, exact, lemma)
                 if displayed is None or meaning is None or not str(displayed[2] or "").strip():
-                    raise LookupNotFound(f"词典中没有 {word} 的音标")
+                    raise WordNotFound(f"词典中没有 {word} 的音标")
                 senses = self._senses(connection, int(meaning[0]))
                 examples = self._examples(connection, int(meaning[0]))
                 pack = read_pack_metadata(connection)

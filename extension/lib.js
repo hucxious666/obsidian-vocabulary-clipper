@@ -126,7 +126,16 @@
   function formatTranslationPreview(preview) {
     if (!preview || typeof preview.sourceText !== "string") return "";
     const source = translationSourceLabel(preview);
-    return `${preview.sourceText}\n→ ${preview.translatedText || ""}\n来源：${source}`;
+    const direction = translationDirection(preview);
+    return (direction ? direction + "\n" : "")
+      + `${preview.sourceText}\n→ ${preview.translatedText || ""}\n来源：${source}`;
+  }
+
+  function translationDirection(translation) {
+    const code = translation.sourceLanguage;
+    if (!code) return "";
+    const name = code === "mul" ? "混合语言" : new Intl.DisplayNames(["zh-CN"], { type: "language" }).of(code);
+    return name + " → 简体中文";
   }
 
   function translationSourceLabel(translation) {
@@ -140,22 +149,22 @@
     return /^[A-Za-z]+(?:['’-][A-Za-z]+)*$/.test(text) && text.length <= 120 ? text : "";
   }
 
-  function normalizeTranslationText(value) {
+  function normalizeTranslationText(value, multilingual) {
     const text = String(value || "").normalize("NFC").trim().replace(/\s+/g, " ");
-    const hasNonEnglishLetter = Array.from(text).some(
-      (character) => /\p{L}/u.test(character) && !/[A-Za-z]/.test(character),
-    );
-    if (!text || text.length > 500 || hasNonEnglishLetter) {
-      return "";
+    if (!text || text.length > 500) return "";
+    const chars = Array.from(text);
+    if (chars.some((char) => /\p{L}/u.test(char) && !/[A-Za-z]/.test(char))) {
+      return multilingual && chars.some((char) => /\p{L}/u.test(char) && !/\p{Script=Han}/u.test(char))
+        ? text : "";
     }
     const words = text.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || [];
     return words.length >= 2 ? text : "";
   }
 
-  function classifySelection(value) {
+  function classifySelection(value, multilingual = false) {
     const definition = normalizeLookupText(value);
     if (definition) return { mode: "definition", text: definition };
-    const translation = normalizeTranslationText(value);
+    const translation = normalizeTranslationText(value, multilingual);
     return translation ? { mode: "translation", text: translation } : null;
   }
 
@@ -177,12 +186,12 @@
     const clearTimer = timers.clear || ((timer) => clearTimeout(timer));
     let pendingTimer = null;
     return {
-      schedule(readSelection, context, delay = 0) {
+      schedule(readSelection, context, delay = 0, multilingual = false) {
         if (pendingTimer !== null) clearTimer(pendingTimer);
         pendingTimer = setTimer(() => {
           pendingTimer = null;
           const selection = readSelection();
-          const action = classifySelection(selection ? selection.toString() : "");
+          const action = classifySelection(selection ? selection.toString() : "", multilingual);
           if (action) onAction(action, selection, context);
         }, delay);
       },
@@ -280,6 +289,7 @@
     createNativeClient,
     dictionarySourceLabel,
     formatTranslationPreview,
+    translationDirection,
     translationSourceLabel,
     hasPdfBypass,
     isSafePdfSource,

@@ -50,7 +50,7 @@
 
   function selectionAtPoint(point) {
     const selection = window.getSelection();
-    if (ClipperUi.classifySelection(selection ? selection.toString() : "")) return selection;
+    if (ClipperUi.classifySelection(selection ? selection.toString() : "", popover.multilingual)) return selection;
     return { rangeCount: 0, toString: () => wordAtPoint(point) };
   }
 
@@ -65,7 +65,7 @@
   }
 
   function queueLookup(point, readSelection, delay = 0) {
-    selectionDispatcher.schedule(readSelection, point, delay);
+    selectionDispatcher.schedule(readSelection, point, delay, popover.multilingual);
   }
 
   window.addEventListener("mousedown", (event) => {
