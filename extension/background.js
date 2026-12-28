@@ -4,6 +4,23 @@ const HOST_NAME = "com.local.obsidian_vocabulary_clipper";
 const MENU_SECTION = "add-to-section";
 const MENU_APPEND = "append-to-note";
 const nativeClient = ClipperUi.createNativeClient(() => chrome.runtime.connectNative(HOST_NAME));
+let pendingCounts = Promise.resolve();
+let menuRevision = 0;
+
+// 只保留当天的成功次数，不保存选区或网页内容。
+function countSuccess(action, response) {
+  const key = response.status === "added" ? "added"
+    : action === "translate_selection" || (action === "lookup_definition" && response.translation) ? "translated"
+      : action === "lookup_definition" ? "lookedUp" : "";
+  if (!key) return;
+  pendingCounts = pendingCounts.then(async () => {
+    const { dailyCounts } = await chrome.storage.local.get("dailyCounts");
+    const day = new Date().toDateString();
+    const counts = dailyCounts?.day === day ? dailyCounts : { day };
+    counts[key] = (counts[key] || 0) + 1;
+    await chrome.storage.local.set({ dailyCounts: counts });
+  }).catch(() => console.warn("无法更新今日统计"));
+}
 
 async function loadMeaningStyle() {
   const settings = await chrome.storage.local.get({ meaningStyle: "covered" });
@@ -19,7 +36,9 @@ const badgeController = ClipperUi.createMeaningBadgeController({
 async function sendNative(payload) {
   try {
     const request = ClipperUi.withMeaningStyle(payload, await loadMeaningStyle());
-    return await nativeClient.send(request);
+    const response = await nativeClient.send(request);
+    if (response?.ok) countSuccess(payload.action, response);
+    return response;
   } catch (error) {
     return { ok: false, status: "write_failed", message: "无法连接本地服务，请重新运行安装脚本" };
   }
@@ -28,17 +47,23 @@ async function sendNative(payload) {
 async function loadSettings(saved) {
   const response = saved?.dictionaries ? saved : await sendNative({ action: "get_settings" });
   if (!response?.ok && response?.status !== "invalid") {
-    return chrome.storage.local.get(["sectionFile", "appendFile", "selectedSection"]);
+    return chrome.storage.local.get(["sectionFile", "appendFile", "selectedSection", "activeDictionary", "dictionaries"]);
   }
   const settings = ClipperUi.normalizeSettings(response);
+  settings.translationProvider = response.translationProvider || "off";
+  settings.aiService = ClipperUi.findAiPreset(response.aiProtocol, response.aiEndpoint)?.name || "自定义 AI";
+  settings.aiModel = response.aiModel || "";
   await chrome.storage.local.set(settings);
   return settings;
 }
 
 async function syncMenus(saved) {
+  const revision = ++menuRevision;
   const [settings, meaningStyle] = await Promise.all([loadSettings(saved), loadMeaningStyle()]);
+  if (revision !== menuRevision) return;
   const titles = ClipperUi.menuTitles(settings, meaningStyle);
   await chrome.contextMenus.removeAll();
+  if (revision !== menuRevision || !ClipperUi.activePack(settings)) return;
   if (settings.sectionFile && settings.selectedSection) {
     chrome.contextMenus.create({ id: MENU_SECTION, title: titles.section, contexts: ["selection"] });
   }
@@ -100,7 +125,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   sendNative(message.payload).then((response) => {
     sendResponse(response);
     const settingsActions = new Set([
-      "save_settings", "select_dictionary", "select_section",
+      "get_settings", "save_settings", "select_dictionary", "select_section",
       "create_section", "create_section_and_add_entry",
     ]);
     if (response?.ok && settingsActions.has(message.payload.action)) void syncMenus(response);
@@ -118,6 +143,8 @@ async function initializeUi() {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.meaningStyle) void initializeUi();
 });
-chrome.runtime.onInstalled.addListener(initializeUi);
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") void chrome.runtime.openOptionsPage();
+});
 chrome.runtime.onStartup.addListener(initializeUi);
 void initializeUi();

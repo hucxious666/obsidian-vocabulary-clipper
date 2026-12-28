@@ -50,7 +50,7 @@ class AppConfig:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", dictionary_id):
             raise ValueError("词典标识无效")
         object.__setattr__(self, "dictionary_id", dictionary_id)
-        if self.translation_provider not in {"traditional", "ai"}:
+        if self.translation_provider not in {"off", "traditional", "ai"}:
             raise ValueError("翻译来源无效")
         object.__setattr__(self, "ai_endpoint", resolve_endpoint(self.ai_endpoint, self.ai_protocol))
         object.__setattr__(self, "ai_model", self.ai_model.strip())
@@ -184,8 +184,8 @@ class ConfigStore:
             ai_api_key=self._unprotect_optional((payload.get("ai_credentials") or {}).get("key", "")),
         )
 
-    def public_settings(self) -> dict:
-        config = self.load()
+    def public_settings(self, config: AppConfig | None = None) -> dict:
+        config = config or self.load()
         unavailable = []
         sections = []
         if config.section_file:

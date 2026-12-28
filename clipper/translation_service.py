@@ -62,6 +62,19 @@ def preview_youdao(
     }
 
 
+def translate_ai(text: str, config: AppConfig, ai_factory: Callable, multilingual: bool) -> dict:
+    translator = ai_factory(config)
+    result = (_multilingual_translation(translator, text) if multilingual
+              else {"translatedText": translator.translate(text)})
+    return {
+        "ok": True, "status": "ok",
+        "translation": {
+            "sourceText": text, **result,
+            "source": "ai", "sourceName": f"AI 翻译 · {config.ai_model}",
+        },
+    }
+
+
 def translate_selection(
     text: str,
     config: AppConfig,
@@ -71,20 +84,12 @@ def translate_selection(
     *,
     multilingual: bool = False,
 ) -> dict:
+    if config.translation_provider == "off":
+        raise ValueError("在线翻译已关闭，可在「翻译与语法」中选择翻译来源")
     multilingual = multilingual and config.translation_provider == "ai"
     normalized = normalize_translation_selection(text, multilingual=multilingual)
     if config.translation_provider == "ai":
-        translator = ai_factory(config)
-        result = (_multilingual_translation(translator, normalized) if multilingual
-                  else {"translatedText": translator.translate(normalized)})
-        return {
-            "ok": True, "status": "ok",
-            "translation": {
-                "sourceText": normalized,
-                **result,
-                "source": "ai", "sourceName": f"AI 翻译 · {config.ai_model}",
-            },
-        }
+        return translate_ai(normalized, config, ai_factory, multilingual)
     source = "baidu"
     try:
         translated = translator_factory(config.app_id, config.secret_key).translate(normalized)

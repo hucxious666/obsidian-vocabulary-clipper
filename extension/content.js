@@ -1,7 +1,10 @@
 (function () {
   "use strict";
 
-  let preferences = { doubleClickLookupEnabled: true, autoOpenPdfEnabled: true };
+  let preferences = { doubleClickLookupEnabled: true, autoOpenPdfEnabled: true, pausedSites: [] };
+  const ancestors = location.ancestorOrigins;
+  const topOrigin = ancestors?.length ? ancestors[ancestors.length - 1] : location.origin;
+  const site = /^https?:/.test(topOrigin) ? new URL(topOrigin).hostname : location.hostname;
   let lastPointer = { clientX: 0, clientY: 0 };
   let lastLookup = { at: 0, key: "" };
   const sendNative = (payload) => chrome.runtime.sendMessage({ kind: "native", payload });
@@ -57,7 +60,8 @@
   function handleSelectionAction(action, selection, point) {
     const now = Date.now();
     const key = `${action.mode}:${action.text}`;
-    if (!preferences.doubleClickLookupEnabled || (lastLookup.key === key && now - lastLookup.at < 800)) return;
+    if (!preferences.doubleClickLookupEnabled || preferences.pausedSites.includes(site)
+        || (lastLookup.key === key && now - lastLookup.at < 800)) return;
     lastLookup = { at: now, key };
     const anchor = selectionAnchor(selection, point);
     if (action.mode === "translation") popover.translate(action.text, anchor);
@@ -98,9 +102,11 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    for (const key of Object.keys(preferences)) {
+    for (const key of ["autoOpenPdfEnabled", "doubleClickLookupEnabled"]) {
       if (changes[key]) preferences[key] = Boolean(changes[key].newValue);
     }
+    if (changes.pausedSites) preferences.pausedSites = changes.pausedSites.newValue || [];
+    if (!preferences.doubleClickLookupEnabled || preferences.pausedSites.includes(site)) popover.close();
   });
 
   chrome.storage.local.get(preferences).then((stored) => {

@@ -77,7 +77,7 @@ Write-Host "Extension directory: $extensionPath"
 Write-Host "Extension ID: $EXTENSION_ID"
 Write-Host 'Dictionaries are downloaded on demand and are never copied from the Git repository.'
 Write-Host 'Open chrome://extensions, enable Developer mode, click Load unpacked, and select the extension directory above.'
-Write-Host 'Then open extension options, choose an installed dictionary, and configure translation credentials.'
+Write-Host 'Open extension options to set up an offline dictionary, AI translation, or both.'
 
 if (-not $NoOpenChrome) {
     $chromeCandidates = @(

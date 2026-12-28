@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>释义写入方式</title>
+  <title>词汇采集器 · 快捷面板</title>
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -11,10 +11,37 @@
   <main>
     <header>
       <img class="mark" src="icon.png" alt="">
-      <div><h1>词汇采集器</h1><p>Obsidian</p></div>
+      <h1>词汇采集器</h1>
+      <button id="open-options" type="button" title="打开完整设置">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>设置
+      </button>
     </header>
 
-    <fieldset>
+    <div class="today" aria-label="今日使用次数">
+      <div><strong id="lookedUp">0</strong>今日查词</div>
+      <div><strong id="translated">0</strong>今日翻译</div>
+      <div><strong id="added">0</strong>今日收集</div>
+    </div>
+    <div class="quick-switches">
+      <label class="check-row">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m0-11 12 4-5 2-2 5Z"/></svg>
+        网页划词<input id="doubleClickLookupEnabled" type="checkbox" role="switch">
+      </label>
+      <label class="check-row" id="multi-row" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        多语言 AI 翻译<input id="multilingualEnabled" type="checkbox" role="switch">
+      </label>
+      <label class="check-row">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8m-8 4h5"/></svg>
+        自动打开 PDF 阅读器<input id="autoOpenPdfEnabled" type="checkbox" role="switch">
+      </label>
+    </div>
+    <section class="services" aria-label="已选择的服务">
+      <p>离线词典<strong id="pack">未启用</strong></p>
+      <p>在线翻译<strong id="provider">未启用</strong></p>
+      <p id="chapter-row" hidden>当前章节<strong id="current-section"></strong></p>
+    </section>
+    <fieldset id="note-settings" hidden>
       <legend>释义写入方式</legend>
       <div class="mode-options">
         <label>
@@ -26,11 +53,13 @@
           <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>明文释义</span>
         </label>
       </div>
+      <p id="mode-hint" class="hint" role="status"></p>
     </fieldset>
-
-    <p id="mode-hint" class="hint" role="status">切换后立即生效，已写入的词条不变。</p>
-    <p class="scope">当前章节<strong id="current-section">正在读取…</strong></p>
-    <button id="open-options" type="button">打开完整设置<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></button>
+    <button id="pause-site" type="button" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14"/></svg>
+      <span>暂停本站划词</span>
+    </button>
+    <p id="panel-error" role="alert" hidden></p>
   </main>
   <script src="lib.js"></script>
   <script src="popup.js"></script>

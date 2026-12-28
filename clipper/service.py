@@ -23,7 +23,7 @@ from .markdown_writer import (
 from .protocol import NATIVE_PROTOCOL_VERSION
 from .selection import InvalidSelection, normalize_selection
 from .translator import BaiduTranslateError, BaiduTranslator
-from .translation_service import preview_youdao, translate_selection
+from .translation_service import preview_youdao, translate_ai, translate_selection
 from .youdao import YoudaoTranslateError, YoudaoTranslator
 
 
@@ -139,9 +139,11 @@ class ClipperService:
         app_id = str(message.get("appId") or "").strip() or (existing.app_id if existing else "")
         secret_key = str(message.get("secretKey") or "").strip() or (existing.secret_key if existing else "")
         ai_settings = self._ai_settings(message, existing)
-        if ("translationProvider" not in message and not (app_id or secret_key)
-                and ai_settings["ai_api_key"] and ai_settings["ai_model"]):
-            ai_settings["translation_provider"] = "ai"
+        if "translationProvider" not in message and not (app_id or secret_key):
+            if ai_settings["ai_api_key"] and ai_settings["ai_model"] and (not existing or message.get("aiApiKey")):
+                ai_settings["translation_provider"] = "ai"
+            elif not existing:
+                ai_settings["translation_provider"] = "off"
         new_youdao_app_key = str(message.get("youdaoAppKey") or "").strip()
         new_youdao_secret_key = str(message.get("youdaoSecretKey") or "").strip()
         if bool(new_youdao_app_key) != bool(new_youdao_secret_key):
@@ -159,6 +161,10 @@ class ClipperService:
                 selected = f"Chapter {int(message['selectedChapter'])}"
             elif existing and existing.section_file == section_file:
                 selected = existing.selected_section
+        dictionary_id = message.get("activeDictionary") or message.get("dictionaryId")
+        previous_id = existing.dictionary_id if existing else self._default_config().dictionary_id
+        if dictionary_id and dictionary_id not in (previous_id, "none"):
+            self._require_dictionary(str(dictionary_id))
         config = AppConfig(
             section_file=section_file,
             append_file=append_file,
@@ -168,14 +174,8 @@ class ClipperService:
             youdao_app_key=youdao_app_key,
             youdao_secret_key=youdao_secret_key,
             **ai_settings,
-            dictionary_id=str(
-                message.get("activeDictionary")
-                or message.get("dictionaryId")
-                or (existing.dictionary_id if existing else "ecdict")
-            ),
+            dictionary_id=str(dictionary_id or previous_id),
         )
-        if self.dictionary_repository:
-            self.dictionary_repository.require_installed(config.dictionary_id)
         self.config_store.save(config, previous=existing)
         return {"ok": True, "status": "saved", **self._public_settings()}
 
@@ -210,19 +210,22 @@ class ClipperService:
         return {"ok": True, "status": "ok", "models": models}
 
     def _test_connection(self) -> dict:
-        config = self.config_store.load()
-        checks = ["词典"]
+        config = self._current_config()
+        checks = []
+        if self._dictionary_available(config.dictionary_id):
+            checks.append("离线词典")
         for path, label in ((config.section_file, "章节笔记"), (config.append_file, "末尾追加笔记")):
             if path:
                 self.config_store.validate_path(path)
                 checks.append(label)
-        self._require_dictionary(config.dictionary_id)
         if config.translation_provider == "ai":
             self.ai_factory(config).translate("Connection test.")
             checks.append("AI 翻译")
-        else:
+        elif config.translation_provider == "traditional":
             self.translator_factory(config.app_id, config.secret_key).translate("test")
             checks.append("百度翻译")
+        if not checks:
+            return self._error("invalid", "请先安装并选择离线词典，或保存翻译服务设置")
         return {"ok": True, "status": "ok", "message": "、".join(checks) + "可用"}
 
     def _test_youdao_translation(self, message: dict) -> dict:
@@ -231,17 +234,16 @@ class ClipperService:
 
     def _lookup_definition(self, message: dict) -> dict:
         word = normalize_selection(str(message.get("text") or ""))
-        config = self.config_store.load()
+        config = self._current_config()
+        multilingual = message.get("multilingual") is True
+        if config.dictionary_id == "none" and config.translation_provider == "ai":
+            return translate_ai(word, config, self.ai_factory, multilingual)
         try:
             entry = self._lookup_entry(config, word)
         except WordNotFound:
-            # 纯拉丁字母的外语单词也会先查词典，仅在未命中时交给 AI 识别。
-            if message.get("multilingual") is not True or config.translation_provider != "ai":
+            if not multilingual or config.translation_provider != "ai":
                 raise
-            return translate_selection(
-                word, config, self.translator_factory, self.youdao_factory, self.ai_factory,
-                multilingual=True,
-            )
+            return translate_ai(word, config, self.ai_factory, multilingual)
         payload = definition_payload(entry)
         if not payload["groups"]:
             translation = self._translate_word(config, word)
@@ -254,13 +256,15 @@ class ClipperService:
         return {"ok": True, "status": "ok", "definition": payload}
 
     def _translate_word(self, config: AppConfig, word: str) -> str:
+        if config.translation_provider == "off":
+            raise LookupNotFound("离线词典没有该词的释义，在线翻译已关闭")
         if config.translation_provider == "ai":
             return self.ai_factory(config).translate(word)
         return self.translator_factory(config.app_id, config.secret_key).translate(word)
 
     def _translate_selection(self, message: dict) -> dict:
         return translate_selection(
-            str(message.get("text") or ""), self.config_store.load(),
+            str(message.get("text") or ""), self._current_config(),
             self.translator_factory, self.youdao_factory, self.ai_factory,
             multilingual=message.get("multilingual") is True,
         )
@@ -349,6 +353,8 @@ class ClipperService:
         return {**self._public_settings(), **response}
 
     def _lookup_entry(self, config: AppConfig, word: str):
+        if config.dictionary_id == "none":
+            raise LookupNotFound("请先在通用设置中选择离线词典")
         if self.dictionary_repository:
             return self.dictionary_repository.lookup(config.dictionary_id, word)
         return self.dictionary_factory(self.dictionary_path).lookup(word)
@@ -359,23 +365,47 @@ class ClipperService:
         elif not self.dictionary_path.is_file():
             raise LookupNotFound("离线词典尚未安装")
 
+    def _dictionary_available(self, dictionary_id: str) -> bool:
+        if dictionary_id == "none":
+            return False
+        try:
+            self._require_dictionary(dictionary_id)
+        except LookupNotFound:
+            return False
+        return True
+
+    def _dictionaries(self) -> list[dict]:
+        if self.dictionary_repository:
+            return self.dictionary_repository.list_packs()
+        return [{"id": "ecdict", "name": "ECDICT", "installed": self.dictionary_path.is_file()}]
+
+    def _default_config(self, packs: list[dict] | None = None) -> AppConfig:
+        # 首次运行只读取已安装的词典，无需先保存凭据或写入配置文件。
+        if packs is None:
+            packs = self._dictionaries()
+        first = next((pack["id"] for pack in packs if pack["installed"]), "none")
+        return AppConfig("", "", "", "", "", dictionary_id=first, translation_provider="off")
+
+    def _current_config(self) -> AppConfig:
+        return self.config_store.load() if self.config_store.path.is_file() else self._default_config()
+
     def _select_dictionary(self, message: dict) -> dict:
-        config = self.config_store.load()
+        config = self._current_config()
         dictionary_id = str(message.get("dictionaryId") or message.get("activeDictionary") or "")
-        if not self.dictionary_repository and dictionary_id != "ecdict":
-            raise LookupNotFound("未知的离线词典")
-        self._require_dictionary(dictionary_id)
+        if dictionary_id != "none":
+            if not self.dictionary_repository and dictionary_id != "ecdict":
+                raise LookupNotFound("未知的离线词典")
+            self._require_dictionary(dictionary_id)
         self.config_store.save(replace(config, dictionary_id=dictionary_id), previous=config)
         return {"ok": True, "status": "selected", **self._public_settings()}
 
     def _public_settings(self) -> dict:
-        settings = self.config_store.public_settings()
+        packs = self._dictionaries()
+        first_run = not self.config_store.path.is_file()
+        settings = self.config_store.public_settings(self._default_config(packs) if first_run else None)
+        settings["firstRun"] = first_run
         settings["protocolVersion"] = NATIVE_PROTOCOL_VERSION
-        if self.dictionary_repository:
-            settings["dictionaries"] = self.dictionary_repository.list_packs()
-        else:
-            settings["dictionaries"] = [{
-                "id": "ecdict", "name": "ECDICT", "installed": self.dictionary_path.is_file()}]
+        settings["dictionaries"] = packs
         return settings
 
     def _open_dictionary_manager(self) -> dict:

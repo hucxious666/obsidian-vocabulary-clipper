@@ -7,14 +7,19 @@
       this.sequence = 0;
       this.anchor = null;
       this.dismissOnScroll = false;
-      this.multilingual = false;
-      chrome.storage.local.get({ multilingualEnabled: false }).then((settings) => {
-        this.multilingual = settings.multilingualEnabled;
+      this.multilingualEnabled = false;
+      this.translationProvider = "off";
+      this.dictionaryEnabled = true;
+      chrome.storage.local.get({ multilingualEnabled: false, translationProvider: "off", activeDictionary: "" }).then((settings) => {
+        this.translationProvider = settings.translationProvider;
+        this.dictionaryEnabled = settings.activeDictionary !== "none";
+        this.multilingualEnabled = settings.multilingualEnabled;
       });
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === "local" && changes.multilingualEnabled) {
-          this.multilingual = changes.multilingualEnabled.newValue === true;
-        }
+        if (area !== "local") return;
+        if (changes.activeDictionary) this.dictionaryEnabled = changes.activeDictionary.newValue !== "none";
+        if (changes.translationProvider) this.translationProvider = changes.translationProvider.newValue || "off";
+        if (changes.multilingualEnabled) this.multilingualEnabled = changes.multilingualEnabled.newValue === true;
       });
       this.host = document.createElement("div");
       this.host.id = "obsidian-vocabulary-lookup";
@@ -40,6 +45,10 @@
       this.bindDismissal();
     }
 
+    get multilingual() {
+      return this.translationProvider === "ai" && this.multilingualEnabled;
+    }
+
     bindDismissal() {
       document.addEventListener("mousedown", (event) => {
         if (
@@ -62,6 +71,7 @@
     }
 
     async lookup(word, anchor) {
+      if (!this.dictionaryEnabled && this.translationProvider !== "ai") return;
       const request = ++this.sequence;
       this.anchor = anchor;
       this.dismissOnScroll = true;
@@ -85,6 +95,7 @@
     }
 
     async translate(text, anchor, lookupResponse = null) {
+      if (this.translationProvider === "off" && !lookupResponse) return;
       const request = ++this.sequence;
       const multilingual = Boolean(lookupResponse) || this.multilingual;
       this.anchor = anchor;

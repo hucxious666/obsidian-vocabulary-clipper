@@ -32,6 +32,9 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M9 3v3m3 0c-.6 5-3.6 9-9 12m2-9c1.3 3.4 3.4 5.6 6 7m1 5 5-12 5 12m-8-4h6"/></svg>翻译与语法
         </button>
       </nav>
+      <button id="open-guide" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg>使用引导
+      </button>
       <div class="privacy">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>凭据在本机加密保存
       </div>
@@ -63,8 +66,8 @@
               <button id="refresh-dictionaries" type="button" title="刷新词典状态" aria-label="刷新状态"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
               <button id="manage-dictionaries" type="button">管理离线词典</button>
             </div>
-            <p class="hint">ECDICT 提供英汉释义，Kaikki English 提供英文释义和例句。切换后立即生效。</p>
-            <p class="hint">Kaikki English 压缩包约 498 MB，首次安装需要构建索引。</p>
+            <p class="hint">离线查词无需 API Key。下载后刷新列表，切换词典立即生效。</p>
+            <p class="hint">推荐 ECDICT 英汉词典（约 63 MB）。Kaikki English 提供英文释义和例句。</p>
           </section>
         </article>
 
@@ -74,6 +77,7 @@
           <section>
             <h3>Markdown 文件（选填）</h3>
             <p class="hint">只需设置想用的笔记。清空路径并保存，查词卡片和右键菜单就会隐藏对应的添加入口。</p>
+            <p class="hint" id="note-dictionary-hint" hidden>收集单词需要离线词典提供音标。请在「通用设置」中选择一本词典。</p>
             <label for="section-file">章节笔记</label>
             <div class="path-row">
               <input id="section-file" type="text" placeholder="选择包含章节的 Markdown 文件">
@@ -103,11 +107,12 @@
             <div class="provider-row">
               <label for="translation-provider">翻译来源</label>
               <select id="translation-provider">
-                <option value="traditional">百度翻译（有道后备）</option>
+                <option value="off">关闭在线翻译</option>
                 <option value="ai">AI 翻译</option>
+                <option value="traditional">百度翻译（有道后备）</option>
               </select>
             </div>
-            <p class="hint">用于短语、句子翻译和词典缺失的释义。英语语法分析始终使用 AI。</p>
+            <p class="hint" id="provider-hint">关闭后，查词只使用本地词典。需要翻译或语法分析时可选择 AI 翻译。</p>
             <div id="multilingual-settings" class="switches" hidden>
               <label class="check-row" for="multilingual">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
@@ -117,18 +122,23 @@
             </div>
           </section>
 
-          <section>
-            <div class="section-title"><h3>AI 翻译</h3><span id="ai-credential-status" class="status">未配置</span></div>
-            <p class="hint">无需百度凭据。选区会发送至下方服务，费用由服务商收取。</p>
-            <label for="ai-protocol">接口协议</label>
-            <select id="ai-protocol">
-              <option value="responses">OpenAI Responses</option>
-              <option value="openai">OpenAI Chat Completions</option>
-              <option value="anthropic">Anthropic Messages</option>
-            </select>
-            <label for="ai-endpoint">API 地址</label>
-            <input id="ai-endpoint" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
-            <p id="ai-endpoint-hint" class="hint"></p>
+          <section id="ai-settings" hidden>
+            <div class="section-title"><h3 id="ai-title">AI 服务</h3><span id="ai-credential-status" class="status">未配置</span></div>
+            <p class="hint">选区会发送给所选服务商，可能产生费用。</p>
+            <label for="ai-preset">服务商</label>
+            <select id="ai-preset"></select>
+            <p class="hint" id="preset-address"></p>
+            <div id="custom-api" hidden>
+              <label for="ai-protocol">接口协议</label>
+              <select id="ai-protocol">
+                <option value="responses">OpenAI Responses</option>
+                <option value="openai">OpenAI Chat Completions</option>
+                <option value="anthropic">Anthropic Messages</option>
+              </select>
+              <label for="ai-endpoint">API 地址</label>
+              <input id="ai-endpoint" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+              <p id="ai-endpoint-hint" class="hint"></p>
+            </div>
             <label for="ai-api-key">API Key</label>
             <input id="ai-api-key" type="password" autocomplete="off" placeholder="已配置时留空保持不变">
             <p class="hint">密钥在本机加密保存。更换地址或协议时，需重新填写。</p>
@@ -184,6 +194,34 @@
       </footer>
     </div>
   </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="guide-brand"><img class="mark" src="icon.png" alt="">词汇采集器</div>
+    <h2 id="guide-title">你想从哪里开始？</h2>
+    <p>选一项开始设置，其他功能可以稍后再开。</p>
+    <div class="guide-choices">
+      <button type="button" data-start="dictionary">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+        <span><strong>离线查词</strong><small>下载一本词典，无需密钥</small></span>
+      </button>
+      <button type="button" data-start="ai">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5ZM19 2v6m-3-3h6"/></svg>
+        <span><strong>AI 翻译与语法</strong><small>读懂长句，不用安装词典</small></span>
+      </button>
+      <button type="button" data-start="multi">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span><strong>多语言阅读</strong><small>自动识别外语，译为简体中文</small></span>
+      </button>
+      <button type="button" data-start="pdf">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8m-8 4h5"/></svg>
+        <span><strong>阅读 PDF</strong><small>在文档中划词查阅</small></span>
+      </button>
+      <button type="button" data-start="notes">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18M3 8h4m-4 8h4m5-8h5"/></svg>
+        <span><strong>收集到 Obsidian</strong><small>选择笔记和章节，保存读到的生词</small></span>
+      </button>
+    </div>
+    <button id="skip-guide" type="button">跳过，直接进入设置</button>
+  </dialog>
   <script src="lib.js"></script>
   <script src="options-models.js"></script>
   <script src="options.js"></script>

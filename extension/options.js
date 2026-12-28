@@ -5,7 +5,7 @@ const DEFAULTS = {
   autoOpenPdfEnabled: true,
   activeDictionary: "ecdict",
   dictionaries: [],
-  translationProvider: "traditional",
+  translationProvider: "off",
   aiProtocol: "responses",
   aiEndpoint: "https://api.openai.com/v1",
   aiModel: "",
@@ -13,7 +13,7 @@ const DEFAULTS = {
 };
 const NATIVE_PROTOCOL_VERSION = 4;
 const PROTOCOL_RELOAD_COOLDOWN_MS = 15_000;
-let canSuggestAi = true;
+let savedAi = DEFAULTS;
 let savedSectionFile = "";
 
 const elements = {
@@ -36,6 +36,7 @@ const elements = {
   dictionaryStatus: document.querySelector("#dictionary-status"),
   translationProvider: document.querySelector("#translation-provider"),
   multilingual: document.querySelector("#multilingual"),
+  aiPreset: document.querySelector("#ai-preset"),
   aiProtocol: document.querySelector("#ai-protocol"),
   aiEndpoint: document.querySelector("#ai-endpoint"),
   aiModel: document.querySelector("#ai-model"),
@@ -63,6 +64,38 @@ for (const button of categories) {
       else item.removeAttribute("aria-current");
     }
     document.querySelector(".pages").scrollTop = 0;
+  });
+}
+
+const guide = document.querySelector("#guide");
+document.querySelector("#open-guide").addEventListener("click", () => guide.showModal());
+document.querySelector("#skip-guide").addEventListener("click", () => guide.close());
+guide.addEventListener("close", () => {
+  if (chrome.storage?.local) void chrome.storage.local.set({ guideDismissed: true });
+});
+for (const button of guide.querySelectorAll("[data-start]")) {
+  button.addEventListener("click", () => {
+    const start = button.dataset.start;
+    guide.close();
+    const ai = start === "ai" || start === "multi";
+    const page = ai ? "translation" : start === "notes" ? "notes" : "general";
+    document.querySelector(`nav [aria-controls="${page}"]`).click();
+    if (ai) {
+      elements.translationProvider.value = "ai";
+      if (start === "multi") elements.multilingual.checked = true;
+      updateProviderFields();
+      elements.aiPreset.focus();
+      showMessage("选择服务商，填写密钥并选择模型，保存后生效。");
+    } else if (start === "dictionary") {
+      document.querySelector("#manage-dictionaries").focus();
+      showMessage("打开词典管理器下载词典，完成后刷新并选择。");
+    } else if (start === "pdf") {
+      elements.autoOpenPdf.focus();
+      showMessage("开启阅读器后，重新打开 PDF 即可。");
+    } else {
+      elements.sectionFile.focus();
+      showMessage("选择要收集到的 Markdown 文件并保存。");
+    }
   });
 }
 
@@ -105,33 +138,61 @@ function populateSections(sections, selected) {
 }
 
 function populateDictionaries(dictionaries, selected) {
-  elements.dictionary.replaceChildren();
+  const ready = Boolean(ClipperUi.activePack({ dictionaries, activeDictionary: selected }));
+  elements.dictionary.replaceChildren(new Option("不使用离线词典", "none", false, !ready));
   for (const dictionary of dictionaries || []) {
     const option = document.createElement("option");
     option.value = dictionary.id;
     option.textContent = dictionary.installed ? dictionary.name : `${dictionary.name}（未安装）`;
     option.disabled = !dictionary.installed;
-    option.selected = dictionary.id === selected;
+    option.selected = dictionary.installed && dictionary.id === selected;
     elements.dictionary.append(option);
   }
-  const active = (dictionaries || []).find((item) => item.id === selected);
-  const ready = Boolean(active && active.installed);
-  elements.dictionaryStatus.textContent = ready ? "已安装" : "未安装";
+  const installed = dictionaries.some((item) => item.installed);
+  elements.dictionaryStatus.textContent = ready ? "已启用" : installed ? "未启用" : "未安装";
   elements.dictionaryStatus.classList.toggle("ready", ready);
+  document.querySelector("#note-dictionary-hint").hidden = ready;
 }
 
 function updateProviderFields() {
   const useAi = elements.translationProvider.value === "ai";
+  const traditional = elements.translationProvider.value === "traditional";
+  document.querySelector("#ai-settings").hidden = !useAi && !traditional;
+  document.querySelector("#ai-title").textContent = useAi ? "AI 服务" : "AI 语法分析（选填）";
+  document.querySelector("#provider-hint").textContent = useAi
+    ? "短语和句子由 AI 翻译。未启用离线词典时，选中的单词也会发送给 AI。"
+    : traditional ? "百度翻译英文短语和句子，有道作为后备。英语语法分析可单独配置 AI。"
+      : "关闭后，查词只使用本地词典。需要翻译或语法分析时可选择 AI 翻译。";
   document.querySelector("#multilingual-settings").hidden = !useAi;
-  document.querySelector("#baidu-settings").hidden = useAi;
-  document.querySelector("#youdao-settings").hidden = useAi;
+  document.querySelector("#baidu-settings").hidden = !traditional;
+  document.querySelector("#youdao-settings").hidden = !traditional;
 }
 
-function suggestAiProvider() {
-  if (!canSuggestAi || elements.appId.value.trim() || elements.secretKey.value.trim()) return;
-  if (!elements.aiApiKey.value.trim() || !elements.aiModel.value.trim()) return;
-  elements.translationProvider.value = "ai";
-  updateProviderFields();
+for (const preset of ClipperUi.aiPresets) {
+  elements.aiPreset.add(new Option(preset.name, preset.name));
+}
+elements.aiPreset.add(new Option("自定义兼容接口", "custom"));
+
+function updatePresetFields() {
+  const custom = elements.aiPreset.value === "custom";
+  document.querySelector("#custom-api").hidden = !custom;
+  const address = document.querySelector("#preset-address");
+  address.textContent = custom ? "" : elements.aiEndpoint.value;
+  const configured = savedAi.aiCredentialsConfigured
+    && savedAi.aiProtocol === elements.aiProtocol.value && savedAi.aiEndpoint === elements.aiEndpoint.value;
+  elements.aiCredentialStatus.textContent = configured ? "已安全配置" : "未配置";
+  elements.aiCredentialStatus.classList.toggle("ready", configured);
+  elements.aiApiKey.placeholder = configured ? "已配置时留空保持不变" : "填写该服务商的 API Key";
+  updateAiEndpointHint();
+}
+
+function changeAiDestination(resetModel = false) {
+  elements.aiApiKey.value = "";
+  const saved = elements.aiProtocol.value === savedAi.aiProtocol && elements.aiEndpoint.value === savedAi.aiEndpoint;
+  if (resetModel) elements.aiModel.value = saved ? savedAi.aiModel : "";
+  document.querySelector("#ai-preview").hidden = true;
+  updatePresetFields();
+  resetAiModels(saved ? "可获取模型列表或保留原模型。" : "请填写当前服务的密钥，再获取模型列表。");
 }
 
 function applySettings(settings) {
@@ -152,15 +213,14 @@ function applySettings(settings) {
     : "未配置";
   elements.youdaoCredentialStatus.classList.toggle("ready", value.youdaoCredentialsConfigured);
   elements.translationProvider.value = value.translationProvider;
-  canSuggestAi = !value.credentialsConfigured;
   updateProviderFields();
+  savedAi = value;
   elements.aiProtocol.value = value.aiProtocol;
   elements.aiEndpoint.value = value.aiEndpoint;
   elements.aiModel.value = value.aiModel;
-  elements.aiCredentialStatus.textContent = value.aiCredentialsConfigured ? "已安全配置" : "未配置";
-  elements.aiCredentialStatus.classList.toggle("ready", value.aiCredentialsConfigured);
-  updateAiEndpointHint();
-  resetAiModels("填好地址和 Key 即可获取模型，也可直接填写模型 ID。");
+  elements.aiPreset.value = ClipperUi.findAiPreset(value.aiProtocol, value.aiEndpoint)?.name || "custom";
+  updatePresetFields();
+  resetAiModels("填写密钥后可获取模型，也可直接填写模型 ID。");
 }
 
 async function load() {
@@ -170,6 +230,7 @@ async function load() {
       doubleClickLookupEnabled: true,
       autoOpenPdfEnabled: true,
       multilingualEnabled: false,
+      guideDismissed: false,
     }),
   ]);
   if (await recoverNativeProtocol(response)) return;
@@ -178,8 +239,9 @@ async function load() {
   elements.doubleClickLookup.checked = preferences.doubleClickLookupEnabled;
   elements.autoOpenPdf.checked = preferences.autoOpenPdfEnabled;
   elements.multilingual.checked = preferences.multilingualEnabled;
-  if (!response || !response.ok) showMessage("请保存设置并配置所选翻译服务的凭据。", true);
-  if (response?.ok && response.aiCredentialsConfigured) void fetchAiModels();
+  if (!response?.ok) return showMessage(response?.message || "无法连接本地服务，请检查安装。", true);
+  if (response.firstRun && !preferences.guideDismissed && !guide.open) guide.showModal();
+  if (response.aiCredentialsConfigured && response.translationProvider !== "off") void fetchAiModels();
 }
 
 async function saveBrowserPreferences() {
@@ -205,9 +267,8 @@ async function browse(target) {
 
 async function save() {
   showMessage("正在保存…");
-  suggestAiProvider();
   const traditional = elements.translationProvider.value === "traditional";
-  const multilingualEnabled = !traditional && elements.multilingual.checked;
+  const multilingualEnabled = elements.translationProvider.value === "ai" && elements.multilingual.checked;
   const response = await callNative({
     action: "save_settings",
     sectionFile: elements.sectionFile.value.trim(),
@@ -219,10 +280,12 @@ async function save() {
     youdaoSecretKey: traditional ? elements.youdaoSecretKey.value : "",
     activeDictionary: elements.dictionary.value,
     translationProvider: elements.translationProvider.value,
-    aiProtocol: elements.aiProtocol.value,
-    aiEndpoint: elements.aiEndpoint.value,
-    aiModel: elements.aiModel.value,
-    aiApiKey: elements.aiApiKey.value,
+    ...(elements.translationProvider.value !== "off" && {
+      aiProtocol: elements.aiProtocol.value,
+      aiEndpoint: elements.aiEndpoint.value,
+      aiModel: elements.aiModel.value,
+      aiApiKey: elements.aiApiKey.value,
+    }),
   });
   if (!response || !response.ok) return showMessage((response && response.message) || "保存失败", true);
   await chrome.storage.local.set({ multilingualEnabled });
@@ -233,7 +296,7 @@ async function save() {
   elements.youdaoSecretKey.value = "";
   elements.aiApiKey.value = "";
   applySettings(response);
-  showMessage(response.message ? `设置已保存。${response.message}` : "设置已保存，右键菜单已更新。");
+  showMessage(response.message ? `设置已保存。${response.message}` : "设置已保存。");
 }
 
 async function createSection() {
@@ -267,7 +330,7 @@ async function testYoudaoTranslation() {
 }
 
 async function testConnection() {
-  showMessage("正在测试词典、翻译服务和已配置的笔记…");
+  showMessage("正在检查已启用的服务和笔记…");
   const response = await callNative({ action: "test_connection" });
   showMessage((response && response.message) || "测试失败", !response || !response.ok);
 }
@@ -296,7 +359,7 @@ async function selectDictionary() {
   }
   populateDictionaries(response.dictionaries, response.activeDictionary);
   const active = response.dictionaries.find((item) => item.id === response.activeDictionary);
-  showMessage(`当前词典已切换为 ${active ? active.name : response.activeDictionary}。`);
+  showMessage(active ? `当前词典已切换为 ${active.name}。` : "已关闭离线词典。");
 }
 
 async function manageDictionaries() {
@@ -340,18 +403,23 @@ async function testAiTranslation() {
 
 document.querySelector("#test-ai").addEventListener("click", testAiTranslation);
 document.querySelector("#fetch-ai-models").addEventListener("click", fetchAiModels);
-elements.translationProvider.addEventListener("change", () => {
-  canSuggestAi = false;
-  updateProviderFields();
+elements.translationProvider.addEventListener("change", updateProviderFields);
+elements.aiPreset.addEventListener("change", () => {
+  const preset = ClipperUi.aiPresets.find((item) => item.name === elements.aiPreset.value);
+  if (preset) {
+    elements.aiProtocol.value = preset.protocol;
+    elements.aiEndpoint.value = preset.endpoint;
+  } else if (!ClipperUi.findAiPreset(savedAi.aiProtocol, savedAi.aiEndpoint)) {
+    elements.aiProtocol.value = savedAi.aiProtocol;
+    elements.aiEndpoint.value = savedAi.aiEndpoint;
+  }
+  changeAiDestination(true);
 });
-document.querySelector("#ai-model-select").addEventListener("change", () => {
-  selectAiModel();
-  suggestAiProvider();
-});
-elements.aiModel.addEventListener("input", () => { syncAiModelSelection(); suggestAiProvider(); });
-elements.aiProtocol.addEventListener("change", () => { updateAiEndpointHint(); resetAiModels(); });
-elements.aiEndpoint.addEventListener("input", () => resetAiModels());
-elements.aiApiKey.addEventListener("input", () => { resetAiModels(); suggestAiProvider(); });
+document.querySelector("#ai-model-select").addEventListener("change", selectAiModel);
+elements.aiModel.addEventListener("input", syncAiModelSelection);
+elements.aiProtocol.addEventListener("change", () => changeAiDestination());
+elements.aiEndpoint.addEventListener("input", () => changeAiDestination());
+elements.aiApiKey.addEventListener("input", () => resetAiModels());
 document.querySelectorAll("[data-browse]").forEach((button) => {
   button.addEventListener("click", () => browse(button.dataset.browse));
 });
@@ -365,4 +433,10 @@ document.querySelector("#manage-dictionaries").addEventListener("click", manageD
 elements.dictionary.addEventListener("change", selectDictionary);
 elements.doubleClickLookup.addEventListener("change", saveBrowserPreferences);
 elements.autoOpenPdf.addEventListener("change", saveBrowserPreferences);
+chrome.storage?.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.doubleClickLookupEnabled) elements.doubleClickLookup.checked = changes.doubleClickLookupEnabled.newValue;
+  if (changes.autoOpenPdfEnabled) elements.autoOpenPdf.checked = changes.autoOpenPdfEnabled.newValue;
+  if (changes.multilingualEnabled) elements.multilingual.checked = changes.multilingualEnabled.newValue;
+});
 load();

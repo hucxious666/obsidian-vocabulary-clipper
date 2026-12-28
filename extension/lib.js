@@ -5,6 +5,24 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  const aiPresets = [
+    { name: "OpenAI", protocol: "responses", endpoint: "https://api.openai.com/v1/responses" },
+    { name: "Gemini", protocol: "openai", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" },
+    { name: "DeepSeek", protocol: "openai", endpoint: "https://api.deepseek.com/chat/completions" },
+    { name: "Claude", protocol: "anthropic", endpoint: "https://api.anthropic.com/v1/messages" },
+  ];
+
+  function findAiPreset(protocol, endpoint) {
+    const address = String(endpoint || "").trim().replace(/\/+$/, "");
+    return aiPresets.find((item) => item.protocol === protocol
+      && (item.endpoint === address || item.endpoint === address + "/responses"
+        || item.endpoint === address + "/chat/completions" || item.endpoint === address + "/messages"));
+  }
+
+  function activePack(settings) {
+    return settings.dictionaries?.find((pack) => pack.installed && pack.id === settings.activeDictionary);
+  }
+
   function normalizeSettings(settings) {
     const value = settings || {};
     const selectedSection = value.selectedSection
@@ -281,6 +299,9 @@
   }
 
   return {
+    aiPresets,
+    findAiPreset,
+    activePack,
     addPdfBypass,
     canForwardNativeAction,
     classifySelection,

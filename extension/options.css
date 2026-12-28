@@ -55,11 +55,20 @@ main:has(#note-warning:not([hidden])) [aria-controls="notes"]::after {
   border-radius: 50%;
   background: #d98b27;
 }
+#open-guide {
+  margin-top: auto;
+  background: transparent;
+  color: var(--accent);
+  box-shadow: none;
+  border-color: transparent;
+  justify-content: flex-start;
+  padding-inline: 10px;
+}
 .privacy {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: auto 0 0 10px;
+  margin: 10px 0 0 10px;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -121,34 +130,7 @@ section + section { border-top: 1px solid var(--line); padding-top: 24px; margin
 .check-row .icon { width: 22px; height: 22px; color: var(--accent); }
 .check-row strong { font-weight: 600; font-size: 14.5px; }
 .check-row small { display: block; margin-top: 3px; }
-.check-row input {
-  appearance: none;
-  width: 42px;
-  height: 24px;
-  min-height: 0;
-  margin: 0;
-  border: none;
-  border-radius: 24px;
-  background: #8992b46b;
-  cursor: pointer;
-  box-shadow: inset 0 1px 3px #1925441c;
-}
-.check-row input::before {
-  content: "";
-  display: block;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  margin: 3px;
-  box-shadow: 0 1px 4px #2e274e40;
-}
-.check-row input:checked { background: var(--primary); }
-.check-row input:checked::before { transform: translateX(18px); }
-@media (prefers-reduced-motion: no-preference) {
-  .check-row input::before { transition: transform .18s ease; }
-}
-section > label:not(.check-row) { display: block; font-weight: 550; margin: 16px 0 6px; }
+section > label:not(.check-row), #custom-api label { display: block; font-weight: 550; margin: 16px 0 6px; }
 input:not([type="checkbox"]), select { width: 100%; padding: 8px 13px; }
 input::placeholder { color: var(--muted); opacity: .85; }
 input:not([type="checkbox"]):focus { background-color: var(--hover); border-color: #9279e2; }
@@ -177,6 +159,40 @@ footer {
 }
 #message { margin-right: auto; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 #message.error { color: var(--error); }
+#guide {
+  color: var(--ink);
+  width: min(568px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  scrollbar-width: thin;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--rim);
+  border-radius: 26px;
+  background: linear-gradient(145deg, #9684f71c, transparent 48%), light-dark(#f8f9fff5, #1c2036f7);
+  box-shadow: 0 22px 80px #20203d40;
+}
+#guide::backdrop { background: #23234a40; backdrop-filter: blur(10px); }
+.guide-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); font-weight: 600; }
+.guide-brand .mark { width: 32px; }
+#guide h2 { margin: 20px 0 6px; }
+#guide p, .guide-choices small, #skip-guide { color: var(--muted); }
+.guide-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 22px; }
+.guide-choices button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  text-align: left;
+  padding: 16px 12px;
+  background: var(--control);
+  border-radius: 15px;
+  white-space: normal;
+}
+.guide-choices button:last-child { grid-column: 1 / -1; }
+.guide-choices button:hover { background: var(--tint); }
+.guide-choices .icon { width: 34px; height: 34px; color: var(--accent); padding: 7px; border-radius: 10px; background: var(--tint); }
+.guide-choices strong { font-size: 15px; font-weight: 600; }
+.guide-choices small { display: block; font-size: 12.5px; font-weight: 400; margin-top: 3px; }
+#skip-guide { display: flex; margin: 14px auto -8px; background: transparent; border-color: transparent; box-shadow: none; }
+#skip-guide:hover { color: var(--accent); }
 @media (prefers-color-scheme: dark) {
   main { background: #17182a52; box-shadow: 0 26px 85px #090d2e69, inset 0 1px #ffffff19; }
   .status { color: #ffd59c; background: #ffc06320; }
@@ -195,7 +211,8 @@ footer {
   :root { --gutter: 19px; }
   body { padding: 10px; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100svh - 20px); border-radius: 21px; }
-  aside { padding: 16px 12px 12px; }
+  aside { position: relative; padding: 16px 12px 12px; }
+  #open-guide { position: absolute; inset: 12px 10px auto auto; font-size: 13px; }
   header { padding: 0 5px; gap: 9px; }
   h1 { font-size: 16px; }
   header .mark { width: 32px; border-radius: 10px; }
@@ -216,11 +233,13 @@ footer {
   footer { padding-block: 13px; }
   button { padding-inline: 12px; }
 }
+@media (max-width: 555px) {
+  #guide h2 { margin-top: 12px; }
+  .guide-choices { grid-template-columns: 1fr; margin-top: 14px; gap: 7px; }
+  .guide-choices button { padding: 8px 12px; }
+  #skip-guide { margin-top: 8px; }
+}
 @media (max-width: 435px) {
   nav .icon { display: none; }
   .path-row:has(#ai-model-select, #ai-test-text, #youdao-test-text) { grid-template-columns: minmax(0, 1fr); }
-}
-@media (forced-colors: active) {
-  .check-row input { appearance: auto; }
-  .check-row input::before { display: none; }
 }
