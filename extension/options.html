@@ -57,7 +57,7 @@
                 <span><strong>网页划词</strong><small>关闭后，内置 PDF 阅读器仍可独立划词。</small></span>
                 <input id="double-click-lookup" type="checkbox" role="switch">
               </label>
-              <label class="check-row reading-row" for="trigger-mode">
+              <label class="check-row" for="trigger-mode">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM12 3v7M4 10h16"/></svg>
                 <span><strong>触发方式</strong><small id="trigger-hint">选中文字后显示图标，点击才查询。复制文字不会触发翻译。</small></span>
                 <select id="trigger-mode"></select>
@@ -158,7 +158,7 @@
 
           <section id="ai-settings" hidden>
             <div class="section-title"><h3 id="ai-title">AI 服务</h3><span id="ai-credential-status" class="status">未配置</span></div>
-            <p class="hint">选区会发送给所选服务商，可能产生费用。</p>
+            <p class="hint">在线翻译会发送选区。点击「结合上下文解释」才会发送单词所在句。语法分析和追问按卡片显示的范围发送，可能产生费用。</p>
             <label for="ai-preset">服务商</label>
             <select id="ai-preset"></select>
             <p class="hint" id="preset-address"></p>

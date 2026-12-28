@@ -1,18 +1,83 @@
 (function (root) {
   "use strict";
 
-  function fallbackWord(point) {
+  function fallbackSelection(point) {
     const caret = document.caretPositionFromPoint
       ? document.caretPositionFromPoint(point.x, point.y)
       : document.caretRangeFromPoint?.(point.x, point.y);
     const node = caret && (caret.offsetNode || caret.startContainer);
-    if (node?.nodeType !== Node.TEXT_NODE) return "";
-    return ClipperUi.wordAtOffset(node.nodeValue, caret.offset ?? caret.startOffset);
+    if (node?.nodeType !== Node.TEXT_NODE || isEditable(node)) return null;
+    const offset = caret.offset ?? caret.startOffset;
+    const word = ClipperUi.wordAtOffset(node.nodeValue, offset);
+    if (!word) return null;
+    const startOffset = node.nodeValue.lastIndexOf(word, Math.min(offset, node.length - 1));
+    return { rangeCount: 0, startContainer: node, startOffset, toString: () => word };
   }
 
   function isEditable(node) {
     const element = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
     return element?.isContentEditable || element?.closest?.("input, textarea, select, [role=textbox]");
+  }
+
+  // 从实际选区向两侧读取有限的可见行内文字，不取整页，也不改变浏览器选区。
+  function nearbyText(node, before, layer) {
+    const sibling = before ? "previousSibling" : "nextSibling";
+    const child = before ? "lastChild" : "firstChild";
+    const inline = (element) => layer
+      ? element !== layer && layer.contains(element)
+      : ["inline", "contents"].includes(getComputedStyle(element).display);
+    let text = "";
+    while (text.length <= 500) {
+      while (!node[sibling]) {
+        node = node.parentElement;
+        if (!node || !inline(node)) return text;
+      }
+      node = node[sibling];
+      let piece = "";
+      while (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === "BR") {
+          if (!layer) return text;
+          piece = " ";
+          break;
+        }
+        if (!inline(node) || isEditable(node) || node.matches("script,style,[hidden],[aria-hidden=true]")
+            || getComputedStyle(node).visibility !== "visible") return text;
+        if (!node[child]) break;
+        node = node[child];
+      }
+      if (node.nodeType === Node.TEXT_NODE) piece = node.data;
+      text = before ? piece.slice(-501) + text : text + piece.slice(0, 501);
+    }
+    return text;
+  }
+
+  function wordContext(selection, word, viewer) {
+    const range = selection.rangeCount ? selection.getRangeAt(0) : selection;
+    const node = range.startContainer;
+    if (node?.nodeType !== Node.TEXT_NODE || !node.parentElement) return null;
+    const layer = viewer && node.parentElement.closest(".textLayer");
+    if (viewer && (!layer || !viewer.contains(layer))) return null;
+    const at = range.startOffset;
+    const prefix = node.data.slice(Math.max(0, at - 501), at);
+    const suffix = node.data.slice(at, at + 501);
+    const left = prefix.length > 500 ? prefix : (nearbyText(node, true, layer) + prefix).slice(-501);
+    const right = suffix.length > 500 ? suffix : (suffix + nearbyText(node, false, layer)).slice(0, 501);
+    const skip = selection.toString().indexOf(word);
+    if (skip < 0 || !right.startsWith(word, skip)) return null;
+    const position = left.length + skip;
+    const collapseLines = ["normal", "nowrap"].includes(getComputedStyle(node.parentElement).whiteSpace);
+    const windowText = collapseLines ? (left + right).replace(/[\r\n]/g, " ") : left + right;
+    const segment = new Intl.Segmenter("en", { granularity: "sentence" })
+      .segment(windowText).containing(position);
+    if (!segment) return null;
+    const sentence = segment.segment;
+    const offset = position - segment.index;
+    if (!Array.from(sentence.matchAll(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g))
+      .some((match) => match.index === offset && match[0] === word)) return null;
+    const text = ClipperUi.classifySelection(sentence, true)?.text;
+    if (!text || text === word || sentence.trim().length > 500) return null;
+    const start = sentence.slice(0, offset).normalize("NFC").trimStart().replace(/\s+/g, " ").length;
+    return text.startsWith(word, start) ? { text, start } : null;
   }
 
   function selectionRect(selection, point) {
@@ -42,32 +107,37 @@
       if (viewer && !viewer.contains(selection.anchorNode)) return null;
       if (!selection.isCollapsed) return selection;
       if (!doubleClick) return null;
-      const word = fallbackWord(point);
-      return word ? { rangeCount: 0, toString: () => word } : null;
+      return fallbackSelection(point);
     }
 
-    function run(action, rect) {
+    function run(action, rect, context) {
       if (!enabled() || !popover.supports(action)) return;
-      const key = action.mode + ":" + action.text;
+      const key = [action.mode, action.text, rect.left, rect.top].join(":");
       const now = performance.now();
       if (lastKey === key && now - lastAt < 800) return;
       lastAt = now;
       lastKey = key;
       if (action.mode === "translation") void popover.translate(action.text, rect);
-      else void popover.lookup(action.text, rect);
+      else void popover.lookup(action.text, rect, context);
+    }
+
+    function contextFor(action, selection) {
+      if (action.mode !== "definition" || popover.translationProvider === "off") return null;
+      return wordContext(selection, action.text, viewer);
     }
 
     const dispatcher = ClipperUi.createSelectionDispatcher((action, selection, reason) => {
       if (!enabled() || !popover.supports(action)) return;
       if (prefs.triggerMode === "double" && reason === "double" && action.mode !== "definition") return;
       const rect = selectionRect(selection, point);
+      const context = contextFor(action, selection);
       if (prefs.triggerMode === "icon") {
         popover.offer(action, rect, () => {
           dispatcher.cancel();
-          run(action, rect);
+          run(action, rect, context);
         });
       } else {
-        run(action, rect);
+        run(action, rect, context);
       }
     });
 
@@ -117,7 +187,7 @@
       if (!action || !popover.supports(action)) return;
       event.preventDefault();
       dispatcher.cancel();
-      run(action, selectionRect(selection, point));
+      run(action, selectionRect(selection, point), contextFor(action, selection));
     }, true);
     window.addEventListener("blur", () => {
       down = false;

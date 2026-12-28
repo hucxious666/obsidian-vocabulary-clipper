@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Obsidian 词汇采集器",
-  "version": "1.8.0",
-  "description": "在网页和 PDF 中离线查词、使用 AI 翻译和分析英语语法，按需将生词收集到 Obsidian。",
+  "version": "1.9.0",
+  "description": "在网页和 PDF 中离线查词、结合上下文辨析词义、逐层拆解英语句子并向 AI 追问，按需收集生词到 Obsidian。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwV+NndqV7w2oEc1TjEMplPWlmJndbtlAYAgweDEOEHfwg1RstzbJoFDAvOiNr9Q4GY0qgilKIPe2FuYYUmqRue7BzgwdXuErE2VkeaLsM6NZg5RxKfU7tjOtt3t5U6pZTyKUzzO+NHIanlzSsxdpn2vLC+m6E3fDy/w4atjsO4WSK1BEmTDXZSbwILLCXmKHFHPLhGi86ndxh2qRNeU/s1L5tqiuuFSRTdPv2PcLISN025TRuS2EP1KWOJW0meBlGWgGfsXA+7kV+eD6cmP8Qs2Z2wJUnt+ifBKIod5UK5JyzkW/UkbgcP7QsEXkihv10tj681c9VcyX92Rs83qZHQIDAQAB",
   "permissions": ["contextMenus", "nativeMessaging", "notifications", "storage"],
   "host_permissions": ["http://*/*", "https://*/*", "file:///*"],
@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*", "file:///*"],
-      "js": ["lib.js", "lookup-details.js", "lookup-popover.js", "selection.js", "content.js"],
+      "js": ["lib.js", "lookup-details.js", "reading-tools.js", "lookup-popover.js", "selection.js", "content.js"],
       "run_at": "document_idle",
       "all_frames": true
     }

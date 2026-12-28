@@ -21,6 +21,7 @@ from .markdown_writer import (
     write_entry_atomic,
 )
 from .protocol import NATIVE_PROTOCOL_VERSION
+from .reading_service import answer_reading
 from .selection import InvalidSelection, normalize_selection
 from .translator import BaiduTranslateError, BaiduTranslator
 from .translation_service import preview_youdao, translate_ai, translate_selection
@@ -39,6 +40,7 @@ class ClipperService:
         "lookup_definition",
         "translate_selection",
         "analyze_grammar",
+        "explain_context", "ask_reading",
         "add_entry",
         "select_section", "create_section", "create_section_and_add_entry",
         "open_dictionary_manager", "select_dictionary",
@@ -99,6 +101,8 @@ class ClipperService:
                 return analyze_grammar(
                     str(message.get("text") or ""), self.config_store.load(), self.ai_factory,
                 )
+            if action in {"explain_context", "ask_reading"}:
+                return answer_reading(message, self._current_config(), self.ai_factory)
             if action == "select_section":
                 return self._select_section(message)
             if action in {"create_section", "create_section_and_add_entry"}:

@@ -216,7 +216,11 @@
   }
 
   function populateReadingModes(trigger, pdf) {
-    for (const [key, [name]] of Object.entries(triggerModes)) trigger.add(new Option(name, key));
+    for (const [key, [name, hint]] of Object.entries(triggerModes)) {
+      const option = new Option(name, key);
+      option.title = hint.includes("Alt + Q") ? hint : hint + " 快捷键：Alt + Q";
+      trigger.add(option);
+    }
     for (const [key, name] of Object.entries(pdfModes)) pdf.add(new Option(name, key));
     trigger.addEventListener("change", () => chrome.storage.local.set({ triggerMode: trigger.value }));
     pdf.addEventListener("change", () => chrome.storage.local.set({

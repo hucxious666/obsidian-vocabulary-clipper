@@ -174,7 +174,7 @@
       button.setAttribute("aria-label", button.title);
     }
 
-    async lookup(word, anchor) {
+    async lookup(word, anchor, context = null) {
       if (!this.dictionaryEnabled && this.translationProvider !== "ai") return;
       this.card.classList.remove("lookup-offer");
       this.stopSpeech();
@@ -188,19 +188,19 @@
         });
         if (request !== this.sequence) return;
         if (!response || !response.ok) {
-          this.renderError(word, response && response.message);
+          this.renderError(word, response && response.message, context);
           return;
         }
         if (response.translation) {
-          return this.translate(word, anchor, response);
+          return this.translate(word, anchor, response, context);
         }
-        await this.renderDefinition(response.definition, request);
+        await this.renderDefinition(response.definition, request, word, context);
       } catch (_error) {
-        if (request === this.sequence) this.renderError(word, "无法连接本地服务，请重新运行安装脚本");
+        if (request === this.sequence) this.renderError(word, "无法连接本地服务，请重新运行安装脚本", context);
       }
     }
 
-    async translate(text, anchor, lookupResponse = null) {
+    async translate(text, anchor, lookupResponse = null, context = null) {
       if (this.translationProvider === "off" && !lookupResponse) return;
       this.card.classList.remove("lookup-offer");
       this.stopSpeech();
@@ -224,8 +224,9 @@
         this.position();
       };
       this.card.replaceChildren(header, original, expand, translated);
-      const retry = () => lookupResponse ? this.lookup(text, anchor) : this.translate(text, anchor);
-      if (!multilingual) this.card.append(this.grammarPanel(text, request));
+      const retry = () => lookupResponse ? this.lookup(text, anchor, context) : this.translate(text, anchor);
+      const reading = new ReadingTools(this);
+      if (!multilingual) this.card.append(reading.selectionPanel(text, true));
       this.card.scrollTop = 0;
       this.open();
       let language;
@@ -254,9 +255,11 @@
       if (translated.classList.contains("lookup-error")) {
         translated.append(this.tool("retry", "重新翻译", retry, true));
       }
-      if (multilingual && (!language || language === "en")
-          && ClipperUi.classifySelection(text)?.mode === "translation") {
-        this.card.append(this.grammarPanel(text, request));
+      if (lookupResponse) {
+        this.card.append(reading.wordPanel(text, context));
+      } else if (multilingual) {
+        const english = (!language || language === "en") && ClipperUi.classifySelection(text)?.mode === "translation";
+        this.card.append(reading.selectionPanel(text, english));
       }
       this.open();
     }
@@ -270,19 +273,19 @@
       this.open();
     }
 
-    renderError(word, message) {
+    renderError(word, message, context) {
       this.card.replaceChildren();
       const header = this.element("header", "lookup-header");
       header.append(this.element("strong", "lookup-word", word), this.headerTools());
       const error = this.element("div", "lookup-error", message || "词典中没有该单词的释义");
       if (this.translationProvider === "ai" && (!this.dictionaryEnabled || this.multilingual)) {
-        error.append(this.tool("retry", "重试", () => this.lookup(word, this.anchor), true));
+        error.append(this.tool("retry", "重试", () => this.lookup(word, this.anchor, context), true));
       }
       this.card.append(header, error);
       this.open();
     }
 
-    async renderDefinition(definition, request) {
+    async renderDefinition(definition, request, word, context) {
       this.card.replaceChildren();
       const header = this.element("header", "lookup-header");
       const heading = this.element("div", "lookup-heading");
@@ -307,7 +310,9 @@
       const source = this.element(
         "div", "lookup-source", `来源：${ClipperUi.dictionarySourceLabel(definition)}`,
       );
-      this.card.append(header, groups, ...details, source);
+      this.card.append(header, groups);
+      if (this.translationProvider !== "off") this.card.append(new ReadingTools(this).wordPanel(word, context));
+      this.card.append(...details, source);
       if (settings.sectionFile || settings.appendFile) {
         const status = this.element("div", "lookup-status");
         status.setAttribute("role", "status");
@@ -385,61 +390,6 @@
       this.populateSectionSelect(select, settings.sections, settings.selectedSection);
     }
 
-    grammarPanel(text, request) {
-      const panel = this.element("section", "lookup-extra lookup-grammar");
-      const button = this.element("button", "lookup-action lookup-grammar-button", "AI 语法分析");
-      button.type = "button";
-      const status = this.element("div", "lookup-grammar-status");
-      status.setAttribute("role", "status");
-      panel.append(button, status);
-      button.addEventListener("click", async () => {
-        button.disabled = true;
-        status.textContent = "正在逐句分析…";
-        this.open();
-        try {
-          const response = await this.sendNative({ action: "analyze_grammar", text });
-          if (request !== this.sequence) return;
-          if (!response?.ok) {
-            status.textContent = response?.message === "不支持的操作"
-              ? "请更新本地宿主并重新加载扩展后再分析"
-              : response?.message || "语法分析失败，请重试";
-          } else if (!response.sentences.length) {
-            status.textContent = "未识别到完整句子，请选中完整的英文句子";
-          } else {
-            const sentences = response.sentences.map((sentence, index) => this.grammarSentence(sentence, index));
-            button.remove();
-            status.textContent = `逐句语法分析 · ${sentences.length} 句`;
-            panel.append(...sentences);
-          }
-        } catch (_error) {
-          if (request === this.sequence) status.textContent = "语法分析失败，请重试";
-        } finally {
-          if (request === this.sequence) {
-            button.disabled = false;
-            this.open();
-          }
-        }
-      });
-      return panel;
-    }
-
-    grammarSentence(sentence, index) {
-      const section = this.element("section", "lookup-group");
-      const title = this.element("h3", "lookup-grammar-sentence");
-      title.append(this.element("span", "lookup-index", String(index + 1)), sentence.text);
-      const list = this.element("dl", "lookup-grammar-parts");
-      for (const part of sentence.parts) {
-        const component = this.element("dt");
-        component.append(this.element("strong", "", part.text), " ", this.element("span", "lookup-pos", part.role));
-        const form = this.element("dd", "", part.note ? `${part.form} · ${part.note}` : part.form);
-        list.append(component, form);
-      }
-      const core = this.element("p", "lookup-grammar-core");
-      core.append(this.element("span", "lookup-pos", "最简主干"), " ", this.element("strong", "", sentence.core));
-      section.append(title, list, core);
-      return section;
-    }
-
     definitionGroup(group) {
       const section = this.element("section", "lookup-group");
       section.append(this.element("div", "lookup-pos", group.partOfSpeech || "其他"));
@@ -457,7 +407,7 @@
       const button = this.element("button", "lookup-action", label);
       button.type = "button";
       button.addEventListener("click", async () => {
-        const buttons = this.card.querySelectorAll("button.lookup-action");
+        const buttons = this.card.querySelectorAll(".lookup-section-panel button.lookup-action");
         for (const item of buttons) item.disabled = true;
         status.textContent = "正在写入…";
         try {

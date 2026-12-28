@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from .ai_translator import AiTranslateError
 from .selection import normalize_translation_selection
@@ -12,11 +13,14 @@ GRAMMAR_PROMPT = """
 没有句末标点但句意和结构完整的也算句子。跳过不完整的短语和片段；没有完整句子时返回 {"sentences":[]}。
 
 只返回 JSON 对象，格式如下（实际内容用简体中文标注，保留英文原文）：
-{"sentences":[{"text":"原句","parts":[{"text":"原文片段","role":"句法作用","form":"词性或结构类型","note":"简短说明"}],"core":"最简英文主干"}]}
-每个句子的 parts 按原文顺序列出不重叠的成分，标明主语、谓语、宾语、定语、定语从句、状语、补语等实际作用；
-form 单独指出词性或短语、从句类别。note 只在有帮助时填写，例如定语从句修饰谁、从句内部的关键成分。
-句子和片段的 text 必须逐字摘自原文，不改写、补标点或省略内部文字。
-最后给出剥去非必要修饰语的主句主干。保留时态、否定、情态、语态及必需补语，保留并列的主干；
+{"sentences":[{"text":"原句","parts":[{"text":"原文片段","role":"句法作用","form":"词性或结构类型","note":"简短说明","children":[]}],"core":"最简英文主干"}]}
+每句的 parts 按原文顺序覆盖所有词，同层不重叠。role 用简短标签，如主语、谓语、宾语、定语、定语从句、状语、补语；
+form 指出词性、短语或从句类别。note 简述作用，如修饰谁。独立列出修饰性从句，不要把定语从句并进主语或宾语。
+每个从句必须给出 children，按同样格式分析内部成分，嵌套从句逐层递归（最多 6 层）。普通成分省略 children。
+句子和片段的 text 必须逐字摘自原文，不改写、补标点或省略内部文字。子成分只从其父片段内摘取。
+core 只从原文按顺序删去非必要修饰（包括可省的形容词、定语从句和时间状语），保留冠词和句末标点，不换词。
+例如 The girl who lives next door bought a new book yesterday. 简化为 The girl bought a book.
+保留时态、否定、情态、语态及必需补语，保留并列的主干；
 原句不是主谓宾结构时按实际句型简化（如主谓、主系表或祈使句），不捏造主语或宾语。
 """.strip()
 
@@ -40,25 +44,40 @@ def _parse_sentences(result: str, source: str) -> list[dict]:
         for sentence in sentences:
             original = _field(sentence, "text")
             offset = source.index(original, offset) + len(original)
-            parts = sentence["parts"]
-            if not isinstance(parts, list) or not parts:
+            core = _field(sentence, "core")
+            tokens = r"\w+(?:['’-]\w+)*"
+            words = iter(re.findall(tokens, original.casefold()))
+            kept = re.findall(tokens, core.casefold())
+            if not kept or not all(word in words for word in kept):
                 raise ValueError
-            components = []
-            start = 0
-            for part in parts:
-                fragment = _field(part, "text")
-                start = original.index(fragment, start) + len(fragment)
-                note = part.get("note", "")
-                if not isinstance(note, str):
-                    raise ValueError
-                components.append({
-                    "text": fragment, "role": _field(part, "role"),
-                    "form": _field(part, "form"), "note": note.strip(),
-                })
-            parsed.append({"text": original, "parts": components, "core": _field(sentence, "core")})
+            parsed.append({"text": original, "parts": _parts(sentence["parts"], original), "core": core})
         return parsed
     except (KeyError, TypeError, ValueError, RecursionError):
         raise AiTranslateError("AI 未返回有效的语法分析，请重试或更换模型") from None
+
+
+def _parts(parts: list, source: str, depth: int = 1) -> list[dict]:
+    if not isinstance(parts, list) or not parts or depth > 6:
+        raise ValueError
+    components = []
+    offset = 0
+    for part in parts:
+        fragment = _field(part, "text")
+        # 只在父片段内向前匹配，不使用模型估算的字符位置。
+        start = source.index(fragment, offset)
+        offset = start + len(fragment)
+        note = part.get("note", "")
+        children = part.get("children", [])
+        if not isinstance(note, str) or not isinstance(children, list):
+            raise ValueError
+        component = {
+            "text": fragment, "role": _field(part, "role"),
+            "form": _field(part, "form"), "note": note.strip(),
+        }
+        if children:
+            component["children"] = _parts(children, fragment, depth + 1)
+        components.append(component)
+    return components
 
 
 def _field(value: dict, key: str) -> str:

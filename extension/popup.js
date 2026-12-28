@@ -22,7 +22,7 @@ function applyState(settings) {
   document.querySelector("#multi-row").hidden = !ai;
   for (const input of switches) input.checked = Boolean(settings[input.id]);
   trigger.value = settings.triggerMode;
-  trigger.title = ClipperUi.triggerModes[trigger.value][1] + " 快捷键：Alt + Q";
+  trigger.title = trigger.selectedOptions[0].title;
   pdfMode.value = ClipperUi.pdfMode(settings.autoOpenPdfEnabled);
   const counts = settings.dailyCounts?.day === new Date().toDateString() ? settings.dailyCounts : {};
   for (const key of ["lookedUp", "translated", "added"]) {

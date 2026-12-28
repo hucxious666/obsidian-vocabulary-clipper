@@ -160,10 +160,10 @@ function updateProviderFields() {
   const useAi = elements.translationProvider.value === "ai";
   const traditional = elements.translationProvider.value === "traditional";
   document.querySelector("#ai-settings").hidden = !useAi && !traditional;
-  document.querySelector("#ai-title").textContent = useAi ? "AI 服务" : "AI 语法分析（选填）";
+  document.querySelector("#ai-title").textContent = useAi ? "AI 服务" : "AI 阅读辅助（选填）";
   document.querySelector("#provider-hint").textContent = useAi
     ? "短语和句子由 AI 翻译。未启用离线词典时，选中的单词也会发送给 AI。"
-    : traditional ? "百度翻译英文短语和句子，有道作为后备。英语语法分析可单独配置 AI。"
+    : traditional ? "百度翻译英文短语和句子，有道作为后备。可单独配置 AI 解释词义、分析语法和回答追问。"
       : "关闭后，查词只使用本地词典。需要翻译或语法分析时可选择 AI 翻译。";
   document.querySelector("#multilingual-settings").hidden = !useAi;
   document.querySelector("#baidu-settings").hidden = !traditional;
